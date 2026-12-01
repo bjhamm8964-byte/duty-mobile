@@ -1851,4 +1851,52 @@ SOFTWARE.
  `;document.head.append(style);render();
 })();
 
-</script></html>
+</script>
+<script data-duty-emergency="v1">
+// Private teacher announcements use only the existing authenticated duty endpoint.
+(function(){
+ 'use strict';
+ const cloud=window.DutyCloud,role=document.body.dataset.dutyCloudRole;
+ if(!cloud)return;
+ function clean(n){if(!n||typeof n.enabled!=='boolean'||!Array.isArray(n.items)||n.items.length>10||n.items.some(t=>typeof t!=='string'||!t.trim()||t.length>150)||(n.enabled&&!n.items.length))throw Error('通知内容格式错误');return {enabled:n.enabled,items:n.items.map(t=>t.trim())};}
+ if(role==='board'){
+  const key='duty-emergency-cache-v1';let revision=null,notice={enabled:false,items:[]},updatedAt=null,scope='',generation=0,busy=false,timer=null,lastAttempt=0;
+  function show(offline=false){window.DutyNews?.setEmergency({...notice,updatedAt,offline});}
+  function schedule(){clearTimeout(timer);if(cloud.ready()&&!document.hidden)timer=setTimeout(sync,180000);}
+  async function sync(manual=false){
+   if(!cloud.ready()||busy)return;
+   if(Date.now()-lastAttempt<15000){schedule();return;}
+   busy=true;lastAttempt=Date.now();const ticket=generation;clearTimeout(timer);
+   try{const r=await cloud.request({action:'emergency-read',known:revision});if(ticket!==generation)return;
+    if(r.notice)notice=clean(r.notice);else if(r.revision!==revision)throw Error('通知响应不完整');
+    revision=r.revision;updatedAt=r.updatedAt;show();
+    try{localStorage.setItem(key,JSON.stringify({scope,revision,notice,updatedAt}));}catch{}
+   }catch{if(ticket===generation)show(true);}finally{busy=false;if(ticket!==generation){if(cloud.ready())sync();}else schedule();}
+  }
+  function configure(){generation++;clearTimeout(timer);revision=null;notice={enabled:false,items:[]};updatedAt=null;lastAttempt=0;scope=cloud.getConfig().scope||cloud.getConfig().url||'';
+   if(cloud.ready())try{const c=JSON.parse(localStorage.getItem(key)||'null');if(c?.scope===scope){notice=clean(c.notice);revision=c.revision;updatedAt=c.updatedAt;}}catch{}
+   else try{localStorage.removeItem(key);}catch{}
+   show(cloud.ready());if(cloud.ready())sync();
+  }
+  window.addEventListener('duty-cloud-config',configure);window.addEventListener('online',()=>sync());
+  document.addEventListener('visibilitychange',()=>{clearTimeout(timer);if(!document.hidden)sync();});
+  document.getElementById('dc-refresh')?.addEventListener('click',()=>sync(true));configure();return;
+ }
+ if(role!=='manager')return;
+ const style=document.createElement('style');style.textContent=`#urgent-open{background:#7d303d!important;color:#fff!important;border-color:#7d303d!important;white-space:nowrap}#urgent-dialog{width:min(600px,94vw);max-height:88vh;overflow:auto;border:1px solid #d7c4c8;border-radius:16px;padding:24px;color:#3b2530;background:#fff;font:16px/1.6 -apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif}#urgent-dialog::backdrop{background:#25141d77}#urgent-dialog h2{margin:0 40px 12px 0}#urgent-close{position:absolute;right:12px;top:12px;font-size:26px}#urgent-text{display:block;width:100%;height:180px;box-sizing:border-box;padding:12px;border:1px solid #cbb7bd;border-radius:10px;font:16px/1.6 inherit}#urgent-dialog .urgent-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}#urgent-dialog button{padding:9px 12px;border-radius:8px;border:1px solid #d5c7cc;cursor:pointer;font-size:15px}#urgent-save{background:#7d303d;color:white}#urgent-message{white-space:pre-wrap;min-height:26px;margin:12px 0;color:#79404f}#urgent-dialog p{font-size:14px;color:#76636c}#urgent-enabled{width:20px;height:20px;vertical-align:middle}#urgent-dialog button:disabled{opacity:.5;cursor:default}`;document.head.append(style);
+ const openButton=document.createElement('button');openButton.id='urgent-open';openButton.type='button';openButton.textContent='📢 紧急公告';
+ const mobileQuick=document.getElementById('mobileQuick');
+ if(mobileQuick){openButton.textContent='📢 通知';mobileQuick.style.flexWrap='wrap';mobileQuick.append(openButton);}
+ else (document.querySelector('.header-actions')||document.body).append(openButton);
+ const dialog=document.createElement('dialog');dialog.id='urgent-dialog';dialog.innerHTML='<button id="urgent-close" aria-label="关闭紧急公告设置">×</button><h2>📢 紧急公告</h2><label><input type="checkbox" id="urgent-enabled"> 开启教室通知栏</label><p>每行一条，最多10条，每条150字。正常联网时，教室最多约3分钟接收；关闭后恢复新闻。</p><textarea id="urgent-text" placeholder="例如：卫生区检查完成后，请将工具放回原位。"></textarea><div id="urgent-message" role="status"></div><div class="urgent-actions"><button id="urgent-read">获取最新通知</button><button id="urgent-save">发布／保存开关</button><button id="urgent-stop">关闭并恢复新闻</button></div>';document.body.append(dialog);
+ const el=id=>document.getElementById(id);let revision=null,loaded=false,busy=false,generation=0,serverItems=[];
+ function lock(value){busy=value;el('urgent-read').disabled=value;el('urgent-save').disabled=value||!loaded;el('urgent-stop').disabled=value||!loaded;el('urgent-text').disabled=value;el('urgent-enabled').disabled=value;}
+ function requireCloud(){if(!cloud.ready())throw Error('请先在值日云同步设置中连接教师凭证');}
+ async function read(){if(busy)return;loaded=false;lock(true);const ticket=generation;el('urgent-message').textContent='正在获取当前通知…';try{requireCloud();const r=await cloud.request({action:'emergency-read'});if(ticket!==generation)return;const n=clean(r.notice);revision=r.revision;serverItems=n.items;el('urgent-text').value=n.items.join('\n');el('urgent-enabled').checked=n.enabled;loaded=true;el('urgent-message').textContent=n.enabled?'云端通知已开启。':'云端通知已关闭，教室显示新闻。';}catch(e){if(ticket===generation)el('urgent-message').textContent=e.message;}finally{lock(false);}}
+ async function save(stop=false){if(busy||!loaded)return;const ticket=generation;lock(true);try{requireCloud();const n=clean({enabled:stop?false:el('urgent-enabled').checked,items:stop?serverItems:el('urgent-text').value.split(/\r?\n/).map(t=>t.trim()).filter(Boolean)});const r=await cloud.request({action:'emergency-save',expectedRevision:revision,...n});if(ticket!==generation)return;const confirmed=clean(r.notice);revision=r.revision;serverItems=confirmed.items;el('urgent-enabled').checked=confirmed.enabled;el('urgent-text').value=confirmed.items.join('\n');el('urgent-message').textContent=confirmed.enabled?'已发布到服务器。教室正常联网时最多约3分钟接收。':'服务器已关闭通知。教室正常联网时最多约3分钟恢复新闻。';}catch(e){if(ticket===generation){el('urgent-message').textContent='未保存：'+e.message;if(e.status===409)loaded=false;}}finally{lock(false);}}
+ openButton.onclick=()=>{dialog.showModal();read();};el('urgent-close').onclick=()=>dialog.close();el('urgent-read').onclick=read;el('urgent-save').onclick=()=>save();el('urgent-stop').onclick=()=>save(true);
+ window.addEventListener('duty-cloud-config',()=>{generation++;loaded=false;revision=null;serverItems=[];el('urgent-enabled').checked=false;el('urgent-text').value='';el('urgent-message').textContent='连接已变化，请获取最新通知。';lock(busy);});
+})();
+
+</script>
+</html>
