@@ -2107,4 +2107,89 @@ SOFTWARE.
 })();
 
 </script>
+<script data-duty-bulk-people="v1">
+// Match pasted text against the roster and expose the matches in the normal assignment pool.
+(function () {
+  "use strict";
+
+  const filter = $("filter");
+  const option = new Option("批量选人", "bulk-people");
+  filter.querySelector('[value="point"]').after(option);
+  let matches = new Set();
+
+  const previousVisibleNames = visibleNames;
+  visibleNames = function () {
+    const names = previousVisibleNames();
+    return filter.value === option.value ? names.filter((name) => matches.has(name)) : names;
+  };
+
+  const open = document.createElement("button");
+  open.id = "openBulkPeople";
+  open.type = "button";
+  open.textContent = "批量选人";
+  open.setAttribute("aria-haspopup", "dialog");
+  $("showPaste").after(open);
+
+  const dialog = document.createElement("dialog");
+  dialog.id = "bulkPeopleDialog";
+  dialog.className = "dialog labor-dialog";
+  dialog.setAttribute("aria-labelledby", "bulkPeopleTitle");
+  dialog.innerHTML = `
+    <div class="labor-dialog-head">
+      <h2 id="bulkPeopleTitle">批量选人</h2>
+      <button class="close-icon" type="button" aria-label="关闭批量选人">×</button>
+    </div>
+    <label for="bulkPeopleText">粘贴含姓名的文字</label>
+    <textarea id="bulkPeopleText" rows="5" placeholder="例如未交作业名单" autofocus></textarea>
+    <p id="bulkPeopleStatus" class="muted" role="status"></p>
+    <div class="labor-dialog-footer">
+      <button id="applyBulkPeople" class="primary" type="button">确认筛选</button>
+    </div>`;
+  document.body.append(dialog);
+
+  const input = $("bulkPeopleText");
+  const status = $("bulkPeopleStatus");
+  dialog.querySelector(".close-icon").onclick = () => dialog.close();
+  input.addEventListener("input", () => { status.textContent = ""; });
+
+  open.onclick = () => {
+    open.closest("dialog")?.close();
+    input.value = "";
+    status.textContent = "";
+    dialog.showModal();
+  };
+
+  $("applyBulkPeople").onclick = () => {
+    const roster = [...new Set(NAMES.filter(Boolean))].sort((a, b) => b.length - a.length);
+    if (!roster.length) {
+      status.textContent = "请先导入学生 JS。";
+      return;
+    }
+    const patterns = roster.map((name) => name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    const recognized = new Set(input.value.match(new RegExp(patterns.join("|"), "gu")) || []);
+    if (!recognized.size) {
+      status.textContent = "未识别到学生姓名，请检查粘贴内容。";
+      return;
+    }
+
+    matches = recognized;
+    input.value = "";
+    dialog.close();
+    if (typeof setMobileView === "function") {
+      mobileScroll.people = 0;
+      setMobileView("people");
+    }
+    setPoolCollapsed(false);
+    $("search").value = "";
+    for (const id of ["genderFilter", "dormFilter"]) {
+      const control = $(id);
+      control.value = "";
+      control.dispatchEvent(new Event("change"));
+    }
+    filter.value = option.value;
+    filter.dispatchEvent(new Event("change"));
+    tell(`已筛出 ${matches.size} 人，可在分配栏选人`);
+  };
+})();
+</script>
 </html>
