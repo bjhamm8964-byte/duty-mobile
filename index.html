@@ -1516,6 +1516,59 @@ function dutyPersonRework(job,name,rework=state.reworkNames){
 // Fetch a preview; the existing confirmation applies all roster and layout checks.
 (function(){
  const button=$('getPresenceCloud');
+ if(typeof setMobileView==='function'){
+  const quick=document.createElement('button');
+  quick.id='refreshCloudPresence';
+  quick.type='button';
+  quick.textContent='获取云端去向';
+  const toolbar=$('filter').closest('.toolbar');
+  toolbar.before(quick);
+
+  async function refreshPresence(){
+   const cloud=window.DutyCloud;
+   if(!cloud.ready())return cloud.open();
+   if(!NAMES.length)return tell('请先导入学生JS');
+   if(quick.disabled)return;
+   const current=state,date=state.date,scope=cloud.getConfig().scope,roster=NAMES;
+   quick.disabled=button.disabled=true;
+   quick.textContent=button.textContent='获取中…';
+   try{
+    const data=await cloud.request({action:'presence-latest'});
+    if(state!==current||state.date!==date||NAMES!==roster||scope!==cloud.getConfig().scope)return tell('当前排班或连接已变化，请重新获取');
+    if(data.text===null)return tell('尚未收到去向，请先在找人 App 发送');
+    const text=typeof data.text==='string'?data.text:'';
+    const summary=text.match(/在册人数\s*(\d+)\s*人，今日实到人数\s*(\d+)\s*人，请假\s*(\d+)\s*人，请假人员[：:]([^。\r\n]*)/);
+    if(!summary)throw Error('云端去向格式无效');
+    const [,total,present,absentCount,names]=summary;
+    const absence=parseNames(names);
+    if(+total!==NAMES.length||+present + +absentCount!==+total||+absentCount!==absence.length)throw Error('云端去向与本机名册人数不一致');
+
+    record();
+    state.absent=absence;
+    state.presenceDate=date;
+    state.info=`云端最新去向${data.date?'（'+data.date+'）':''} · 在班 ${present} 人 · 不在班 ${absence.length} 人`;
+    selected.clear();
+    for(const id of ['search','genderFilter','dormFilter'])$(id).value='';
+    $('filter').value='ready';
+    document.body.classList.remove('paste-open');
+    setPoolCollapsed(false);
+    if(mobileView!=='people'){
+     mobileScroll.people=0;
+     setMobileView('people');
+    }
+    render();
+    tell(state.info);
+   }catch(error){tell(error.message);}
+   finally{
+    quick.disabled=button.disabled=false;
+    quick.textContent='获取云端去向';
+    button.textContent='☁️ 获取云端去向';
+   }
+  }
+
+  quick.onclick=button.onclick=refreshPresence;
+  return;
+ }
  button.onclick=async()=>{
   const cloud=window.DutyCloud;
   if(!cloud.ready())return cloud.open();
@@ -2047,6 +2100,7 @@ SOFTWARE.
  const common=group('常用操作');move(common,['showPreview','dc-get-plan','urgent-open']);
  $('showPreview').textContent='📤 预览并发布';$('dc-get-plan').textContent='☁️ 获取所选日期安排';
  const inspection=group('安排与检查');move(inspection,['showPaste','mobileVacancies']);
+ const cloudPresence=document.createElement('button');cloudPresence.id='menuCloudPresence';cloudPresence.type='button';cloudPresence.textContent='获取云端去向';cloudPresence.onclick=()=>$('refreshCloudPresence').click();inspection.append(cloudPresence);
  const regions=group('区域与岗位');move(regions,['showRework','areaTemplates']);
  const options=group('排班设置');options.classList.add('ma-options');
  const oldOptions=$('fixedTemplate').closest('.mobile-card');
@@ -2057,7 +2111,7 @@ SOFTWARE.
  if(quick&&!quick.querySelector('button'))quick.hidden=true;
  fab.id='mobileActionsOpen';fab.textContent='☰ 操作';fab.setAttribute('aria-label','打开值日操作菜单');fab.setAttribute('aria-haspopup','dialog');fab.hidden=false;
  fab.onclick=()=>menu.showModal();$('mobileActionsClose').onclick=()=>menu.close();
- menu.addEventListener('click',event=>{const button=event.target.closest('button');if(button&&['showPreview','dc-get-plan','urgent-open','showPaste','showRework','areaTemplates','managePause'].includes(button.id))menu.close();},true);
+ menu.addEventListener('click',event=>{const button=event.target.closest('button');if(button&&['showPreview','dc-get-plan','urgent-open','showPaste','menuCloudPresence','showRework','areaTemplates','managePause'].includes(button.id))menu.close();},true);
  menu.addEventListener('click',event=>{if(event.target===menu){const r=menu.getBoundingClientRect();if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)menu.close();}});
 
  const controls=$('auto').parentElement;controls.classList.add('mobile-job-controls');
@@ -2088,6 +2142,10 @@ SOFTWARE.
    state.published=false;selected.clear();render();tell('已清空未完成的岗位人员，可撤销');
   };
  for(const b of document.querySelectorAll('.mobile-nav button'))b.firstElementChild.remove();
+ const backup=$('settings');
+ $('closeSettings').remove();
+ backup.removeAttribute('role');
+ $('undo').hidden=true;
  const counts=document.querySelector('.dc-counts');counts.querySelector('h3').textContent='全班劳动次数';
  const cloudSettings=[...$('settings').querySelectorAll('button')].find(b=>b.textContent.includes('教室云同步设置'));if(cloudSettings){cloudSettings.textContent='云同步设置';counts.append(cloudSettings);}
  counts.append($('dc-count-get'));$('dc-count-get').textContent='获取最新次数';counts.append($('dc-count-status'));
@@ -2101,6 +2159,10 @@ SOFTWARE.
  #mobileActions{position:fixed;inset:0;margin:auto;width:min(calc(100% - 24px),600px);height:fit-content;max-height:calc(100dvh - 48px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));padding:0;border:1px solid #cad9cd;border-radius:20px;color:#173d30;background:#f4f8f1;overflow:hidden}
  #mobileActions[open]{display:flex;flex-direction:column}#mobileActions::backdrop{background:#12392c66}.ma-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;border-bottom:1px solid #dce6d9;background:#fff;flex:none}.ma-head h2{font-size:20px;margin:0}#mobileActionsClose{min-width:44px;min-height:44px;font-size:27px;padding:0;border-radius:12px;background:#edf4eb;border:0}.ma-body{overflow:auto;min-height:0;padding:0 16px 18px;overscroll-behavior:contain}.ma-hint{font-size:13px;line-height:1.6;color:#687d6c}.ma-body section{margin-top:16px}.ma-body h3{font-size:14px;margin:0 0 8px;color:#5e7565}.ma-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.ma-grid>button{width:100%!important;min-width:0;min-height:48px;margin:0!important;padding:9px 10px;font-size:14px;white-space:normal;line-height:1.4}.ma-grid #showPreview{grid-column:1/-1;background:#216b50;color:#fff}.ma-grid button[aria-pressed=true]{background:#216b50;color:#fff}.ma-grid #urgent-open{grid-column:auto}.ma-options>label{display:flex;gap:10px;align-items:center;background:#fff;border:1px solid #d5e1d1;border-radius:10px;padding:10px;font-size:14px;min-height:48px;margin:0}.ma-options .ma-dorm{grid-column:1/-1;display:grid;gap:8px}.ma-dorm #fixedTemplate{display:block!important;width:100%!important;max-width:100%;min-width:0;font-size:16px;min-height:44px}.ma-options input[type=checkbox]{width:20px;height:20px;flex:none}#mobileQuick[hidden]{display:none!important}body[data-mobile-view] .auto-controls:empty{display:none}body[data-mobile-view] #areas{padding-bottom:90px}
 
+ #refreshCloudPresence{display:block;margin:0 14px 8px;min-height:44px}
+ body[data-mobile-view] #undo{display:none!important}
+ body[data-mobile-view=more] #settings.window-panel{border:0!important;box-shadow:none;padding:0!important;max-height:none;overflow:visible}
+ body[data-mobile-view=more] #settings .window-head{margin:0 0 10px;padding:0 0 8px;position:static;background:transparent}
  body[data-mobile-view=jobs] #mobileActionsOpen.touch-publish{display:block!important}
  body .mobile-nav{padding:4px 8px calc(4px + env(safe-area-inset-bottom,0px))}
  body .mobile-nav button{min-height:44px;height:44px;padding:6px 3px;flex-direction:row;border-radius:10px;font-size:14px}
