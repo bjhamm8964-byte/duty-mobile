@@ -1620,6 +1620,22 @@ function dutyPersonRework(job,name,rework=state.reworkNames){
  filter.add(new Option('待补班', 'makeup'));
  filter.add(new Option('未合格（重做）', 'pending-rework'));
  let balances=new Map();
+ const fillButton=document.createElement('button');
+ fillButton.id='fillVacancies';fillButton.type='button';fillButton.textContent='补齐空位';
+ fillButton.title='只补空位，保留已安排人员';
+ $('auto').after(fillButton);
+ function makeupNames(day,id,saved){
+  return new Set([...(saved?.makeup||[]),...(day.rotation?.placements||[])
+   .filter(item=>item.id===id&&item.kind==='makeup').map(item=>item.name)]);
+ }
+ function appendMakeupBadge(parent){
+  if(!parent)return;
+  const badge=document.createElement('span');
+  badge.className='makeup-badge';badge.textContent='返校补班';parent.append(badge);
+ }
+ const badgeStyle=document.createElement('style');
+ badgeStyle.textContent='.makeup-badge{display:inline-block;width:fit-content;padding:1px 5px;margin-top:2px;border-radius:5px;background:#fff2d4;color:#67440d;font-size:11px;line-height:1.4;white-space:nowrap}.completed-student-unit .makeup-badge{align-self:flex-start}';
+ document.head.append(badgeStyle);
  function applyDormCarryovers(){
   const pending=pendingRework();
   const occupied=new Set(Object.values(state.jobs).flat());
@@ -1692,13 +1708,26 @@ function dutyPersonRework(job,name,rework=state.reworkNames){
  const update=render;
  render=function(){
   balances=calculate();update();
-  if(state.fixedTemplate!=='sequential')return;
+  fillButton.disabled=!!state.layoutLocked||!!Object.keys(inspectionDraft).length||!!window.DutyCounts?.isBusy()||
+   !NAMES.length||!JOBS.some(j=>!j.temporary&&!jobAutoBlocked(j.id)&&(state.jobs[j.id]||[]).length<j.cap);
   for(const card of document.querySelectorAll('#areas .job')){
-   const job=JOBS.find(j=>j.id===card.dataset.job);if(!job?.room)continue;
+   const job=JOBS.find(j=>j.id===card.dataset.job);
+   if(!job?.room)continue;
+   const makeup=makeupNames(state,job.id,state.rotation?.sequenceRooms?.[job.room]);
+   for(const chip of card.querySelectorAll('.person-card')){
+    if(makeup.has(chip.dataset.name))appendMakeupBadge(chip.querySelector('.person-details')||chip);
+   }
+   if(state.fixedTemplate!=='sequential')continue;
    const ctx=sequenceContext(job.room),note=document.createElement('p');note.className='muted sequence-note';
    const missing=[...ctx.missing];
    note.textContent=(ctx.sourceDate?'接续 '+ctx.sourceDate+'：'+ctx.sourceNames.join('、'):'无此前安排，从固定表起排')+(missing.length?' · 缺勤待补：'+missing.join('、'):'');
    card.append(note);
+  }
+  for(const control of document.querySelectorAll('.completed-student-unit .student-review-select')){
+   const {job:id,name}=control.dataset;
+   if(id?.startsWith('dorm:')&&makeupNames(state,id,state.rotation?.sequenceRooms?.[id.slice(5)]).has(name)){
+    appendMakeupBadge(control.closest('.completed-student-unit'));
+   }
   }
  };
  const chooseTemplate=$('fixedTemplate').onchange;
@@ -1735,77 +1764,90 @@ function dutyPersonRework(job,name,rework=state.reworkNames){
   const def=[...(day.workspaceDefs||[]),...(day.importedJobs||[]),...(day.carriedDefs||[])].find(j=>j.id===id);
   return day.jobKinds?.[id]==='rework'||def?.completionKind==='rework'||day.reworkNames?.[name]===id||day.inspections?.[id]?.rework?.includes(name);
  }
+ function ordinaryNames(day,date,id,actual,makeup){
+  return actual.filter(n=>!makeup.has(n)&&!sequenceRework(day,id,n)&&
+   (!day.absent?.includes(n)||acceptedDorm(day,date,id,n)));
+ }
+ function acceptedDorm(day,date,id,name){
+  const result=day.inspections?.[id]?.people?.[name];
+  if(result)return result==='pass';
+  if(day.done?.includes(name))return true;
+  const key=JSON.stringify(['宿舍值日',id.slice(5),false]);
+  const rows=window.DutyCounts?.hasCurrent()?state.cloudCounts?.ledger?.days?.[date]||[]:[];
+  return rows.some(row=>row.key===key&&row.entries.some(entry=>entry.name===name&&entry.kind==='dorm'));
+ }
  function sequenceContext(room){
   const id='dorm:'+room,order=sequenceOrder(room),missing=new Set();
-  let next=0,sourceDate='',sourceNames=[];
+  let next=0,sourceDate='',sourceNames=[],previousAccepted=new Set();
   for(const [date,day] of Object.entries(state.days||{}).sort(([a],[b])=>a.localeCompare(b))){
    if(date>=state.date)continue;
    const actual=day.jobs?.[id]||[];
-   if(!actual.length)continue;
    const saved=day.rotation?.sequenceRooms?.[room];
-   const valid=saved?.version===2&&saved.names===JSON.stringify(actual);
-   if(valid){
-    for(const n of saved.skipped||[])if(order.includes(n))missing.add(n);
-    if(order.includes(saved.next))next=order.indexOf(saved.next);
-   }
-   const makeup=new Set(valid?saved.makeup:[]);
+   for(const n of saved?.skipped||[])if(order.includes(n))missing.add(n);
+   if(!actual.length)continue;
+   const makeup=makeupNames(day,id,saved);
+   const ordinary=ordinaryNames(day,date,id,actual,makeup).filter(n=>order.includes(n));
+   // Recover the ordinary tail from actual people, including old records with a scan cursor.
+   const last=ordinary.at(-1);
+   if(last)next=(order.indexOf(last)+1)%order.length;
    for(const n of actual){
-    if(day.done?.includes(n))missing.delete(n);
     if(!order.includes(n)||sequenceRework(day,id,n))continue;
-    if(day.absent?.includes(n)){missing.add(n);continue;}
-    if(!valid&&!makeup.has(n))next=(order.indexOf(n)+1)%order.length;
+    if(acceptedDorm(day,date,id,n))missing.delete(n);
+    else if(day.absent?.includes(n))missing.add(n);
    }
+   previousAccepted=new Set(ordinary.filter(n=>acceptedDorm(day,date,id,n)));
    sourceDate=date;sourceNames=[...actual];
   }
-  // Current skips must survive regeneration/reload without advancing the cursor twice.
   const current=state.rotation?.sequenceRooms?.[room];
-  for(const n of current?.version===2?current.skipped||[]:[])if(order.includes(n))missing.add(n);
+  for(const n of current?.skipped||[])if(order.includes(n))missing.add(n);
   for(const n of state.jobs[id]||[]){
-   if(state.done.includes(n))missing.delete(n);
-   if(sequenceRework(state,id,n))continue;
-   if(state.absent.includes(n))missing.add(n);
+   if(!order.includes(n)||sequenceRework(state,id,n))continue;
+   if(acceptedDorm(state,state.date,id,n))missing.delete(n);
+   else if(state.absent.includes(n))missing.add(n);
   }
   if(!sourceDate){
    const first=(fixedRoomNames(room)||[]).find(n=>order.includes(n));
    if(first)next=order.indexOf(first);
   }
-  return {order,missing,next,sourceDate,sourceNames};
+  return {order,missing,next,previousAccepted,sourceDate,sourceNames};
  }
- function sequenceSlots(job,roster,blocked,rotation){
+ function sequenceSlots(job,roster,blocked,rotation,fillOnly){
   const ctx=sequenceContext(job.room),{order,missing}=ctx,current=roster[job.id];
   const prior=state.rotation?.sequenceRooms?.[job.room];
-  const accepted=current.some(n=>state.done.includes(n)&&!sequenceRework(state,job.id,n));
-  let next=accepted&&order.includes(prior?.next)?order.indexOf(prior.next):ctx.next;
-  const makeup=current.filter(n=>prior?.makeup?.includes(n)),skipped=new Set(prior?.skipped||[]);
+  const makeup=makeupNames(state,job.id,prior),skipped=new Set(prior?.skipped||[]);
+  const last=ordinaryNames(state,state.date,job.id,current,makeup).filter(n=>order.includes(n)).at(-1);
+  const start=last?(order.indexOf(last)+1)%order.length:ctx.next;
   function fill(name,isMakeup){
-   if(current.includes(name)||!personPresent(name)||state.done.includes(name))return false;
+   if(current.includes(name)||!personPresent(name)||state.done.includes(name)||!canEnter(name,job.id))return false;
    if(blocked.has(name)){
+    if(fillOnly)return false;
     const owners=JOBS.filter(j=>roster[j.id]?.includes(name));
     const source=owners.length===1?owners[0]:null;
     if(!source||source.room||source.temporary||jobAutoBlocked(source.id)||heldRework(source.id).includes(name))return false;
     roster[source.id]=roster[source.id].filter(n=>n!==name);blocked.delete(name);
    }
    current.push(name);blocked.add(name);
-   if(isMakeup){makeup.push(name);rotation.placements.push({id:job.id,name,kind:'makeup'});}
+   if(isMakeup){
+    makeup.add(name);rotation.placements.push({id:job.id,name,kind:'makeup'});
+   }
    return true;
   }
-  // Returned absentees take the first ordinary vacancies, before advancing the cycle.
   for(const name of missing){if(current.length>=job.cap)break;fill(name,true);}
-  for(let scanned=0;scanned<order.length&&current.length<job.cap;scanned++){
-   const name=order[next];next=(next+1)%order.length;
-   if(current.includes(name)||sequenceRework(state,job.id,name))continue;
+  for(let offset=0;offset<order.length&&current.length<job.cap;offset++){
+   const name=order[(start+offset)%order.length];
+   if(current.includes(name)||sequenceRework(state,job.id,name)||ctx.previousAccepted.has(name))continue;
    if(state.absent.includes(name)){missing.add(name);skipped.add(name);continue;}
-   fill(name,missing.has(name));
+   if(!missing.has(name))fill(name,false);
   }
-  (rotation.sequenceRooms||={})[job.room]={version:2,next:order[next]||'',missing:[...missing],skipped:[...skipped],makeup,names:JSON.stringify(current),sourceDate:ctx.sourceDate,sourceNames:ctx.sourceNames};
+  (rotation.sequenceRooms||={})[job.room]={version:3,skipped:[...skipped],makeup:current.filter(n=>makeup.has(n))};
  }
- function availableSlots(job,roster,blocked,rotation){
-  if(state.fixedTemplate==='sequential')return sequenceSlots(job,roster,blocked,rotation);
+ function availableSlots(job,roster,blocked,rotation,fillOnly){
+  if(state.fixedTemplate==='sequential')return sequenceSlots(job,roster,blocked,rotation,fillOnly);
   const current=roster[job.id],room=dormRooms().find(r=>r.room===job.room);
   if(!room)return;
   const base=fixedRoomNames(job.room);
   const members=(room.members||[]).map(dormMemberName);
-  const legal=n=>members.includes(n)&&!blocked.has(n)&&personPresent(n)&&!state.done.includes(n)&&!reworkResting(n);
+  const legal=n=>members.includes(n)&&!blocked.has(n)&&personPresent(n)&&!state.done.includes(n)&&!reworkResting(n)&&canEnter(n,job.id);
   const fallback=members.slice().sort((a,b)=>compareScore(dormScoreFor(a,job.room,state.date),dormScoreFor(b,job.room,state.date)));
   const orderedNames=base?[...ordered(job.room,state.date),...fallback]:fallback;
   function fill(name,kind,relieved){
@@ -1849,7 +1891,7 @@ function dutyPersonRework(job,name,rework=state.reworkNames){
    fill(candidate,owed?'makeup':base&&base.length?'cover':null);
   }
  }
- automatic=function(){
+ function allocate(fillOnly){
   if(window.DutyCounts?.isBusy())return tell('正在同步，请稍后');
   if(state.layoutLocked)return tell('请先点「重新调整」解锁排版');
   if(Object.keys(inspectionDraft).length)return tell('请先保存或取消验收');
@@ -1857,23 +1899,28 @@ function dutyPersonRework(job,name,rework=state.reworkNames){
   if(state.presenceDate!==state.date&&!confirm('尚未确认这一天的去向。按当前名单补位？'))return;
   refreshJobs();balances=calculate();
   if(state.fixedTemplate!=='sequential'&&state.fixedDorm&&!fixedDormDay()&&JOBS.some(j=>j.room&&!jobAutoBlocked(j.id)&&(state.jobs[j.id]||[]).length<j.cap))return tell('固定宿舍表没有当天安排，请选择实际执行的星期表');
-  const beforeCarry=JSON.stringify(state);
-  if(state.fixedTemplate==='sequential')for(const job of JOBS.filter(j=>j.room&&!jobAutoBlocked(j.id))){
-   const ctx=sequenceContext(job.room),held=new Set(heldRework(job.id));
+  const jobs=JOBS.filter(j=>!j.temporary&&!jobAutoBlocked(j.id));
+  if(fillOnly&&!jobs.some(j=>(state.jobs[j.id]||[]).length<j.cap))return tell('普通岗位已排满');
+  const before=JSON.stringify(state),previous=JSON.parse(before);
+  if(!fillOnly&&state.fixedTemplate==='sequential')for(const job of JOBS.filter(j=>j.room&&!jobAutoBlocked(j.id))){
+   const held=new Set(heldRework(job.id));
    const accepted=(state.jobs[job.id]||[]).some(n=>state.done.includes(n));
    state.rotation||={missed:[],placements:[]};state.rotation.sequenceRooms||={};
    const prior=state.rotation.sequenceRooms[job.room];
    const skipped=new Set(prior?.skipped||[]);
    for(const n of state.jobs[job.id]||[])if(state.absent.includes(n)&&!sequenceRework(state,job.id,n))skipped.add(n);
-   state.rotation.sequenceRooms[job.room]={...prior,version:2,missing:[...ctx.missing],skipped:[...skipped]};
+   state.rotation.sequenceRooms[job.room]={...prior,skipped:[...skipped]};
    state.jobs[job.id]=(state.jobs[job.id]||[]).filter(n=>held.has(n)||(accepted&&personPresent(n)));
   }
   applyDormCarryovers();refreshJobs();
-  const carryChanged=JSON.stringify(state.jobs)!==JSON.stringify(JSON.parse(beforeCarry).jobs);
   const roster=structuredClone(state.jobs),occupied=new Set(Object.values(roster).flat());
-  const rotation={missed:[],placements:(state.rotation?.placements||[]).filter(item=>roster[item.id]?.includes(item.name))};
-  const jobs=JOBS.filter(j=>!j.temporary&&!jobAutoBlocked(j.id));
-  for(const job of jobs.filter(j=>j.room))availableSlots(job,roster,occupied,rotation);
+  const rotation={missed:fillOnly?[...(state.rotation?.missed||[])]:[],
+   placements:(state.rotation?.placements||[]).filter(item=>roster[item.id]?.includes(item.name))};
+  if(state.rotation?.sequenceRooms)rotation.sequenceRooms=structuredClone(state.rotation.sequenceRooms);
+  for(const job of jobs.filter(j=>j.room&&(!fillOnly||roster[j.id].length<j.cap))){
+   availableSlots(job,roster,occupied,rotation,fillOnly);
+  }
+  rotation.missed=[...new Set(rotation.missed)];
   const candidates=eligibleFor(state.date).map(s=>s.name).filter(n=>!occupied.has(n)&&!state.done.includes(n)&&!balances.get(n)?.owed);
   const jobsByRestriction=jobs.filter(j=>!j.room).sort((a,b)=>Number(!!b.maleOnly)-Number(!!a.maleOnly));
   for(const job of jobsByRestriction){
@@ -1883,20 +1930,31 @@ function dutyPersonRework(job,name,rework=state.reworkNames){
     .sort((a,b)=>compareScore(scoreFor(a,job,state.date),scoreFor(b,job,state.date))).slice(0,open);
    for(const n of names){roster[job.id].push(n);occupied.add(n);}
   }
-  const missed=JOBS.filter(j=>!jobAutoBlocked(j.id)&&roster[j.id].length<j.cap);
-  if(carryChanged||JSON.stringify(roster)!==JSON.stringify(state.jobs)||JSON.stringify(rotation)!==JSON.stringify(state.rotation)){
-   if(carryChanged){history.push(beforeCarry);if(history.length>30)history.shift();}else record();
+  rotation.placements=rotation.placements.filter(item=>roster[item.id]?.includes(item.name));
+  const changed=JSON.stringify(roster)!==JSON.stringify(previous.jobs)||
+   JSON.stringify(state.reworkNames)!==JSON.stringify(previous.reworkNames);
+  if(changed||JSON.stringify(rotation)!==JSON.stringify(previous.rotation)){
+   history.push(before);if(history.length>30)history.shift();
    for(const job of JOBS){
-    const entry=state.inspections?.[job.id],prior=state.jobs[job.id]||[];
-    if(!entry||entry.names!==JSON.stringify(prior)||prior.length===roster[job.id].length)continue;
-    entry.people=Object.fromEntries(roster[job.id].map(n=>[n,prior.includes(n)?entry.people?.[n]||entry.status:'pending']));
-    entry.names=JSON.stringify(roster[job.id]);
+    const entry=state.inspections?.[job.id],prior=previous.jobs[job.id]||[],names=roster[job.id];
+    if(!entry||entry.names!==JSON.stringify(prior)||entry.names===JSON.stringify(names))continue;
+    entry.people=Object.fromEntries(names.map(n=>[n,prior.includes(n)?entry.people?.[n]||entry.status:'pending']));
+    if(entry.rework)entry.rework=entry.rework.filter(n=>names.includes(n));
+    entry.names=JSON.stringify(names);
    }
-   state.jobs=roster;state.rotation=rotation;state.published=false;selected.clear();render();
+   state.jobs=roster;state.rotation=rotation;
+   if(changed)state.published=false;
+   selected.clear();render();
+  }else{
+   // Repeating automatic allocation can yield the same roster after temporarily releasing slots.
+   state.jobs=previous.jobs;state.rotation=previous.rotation;
   }
-  tell(missed.length?'仍缺人：'+missed.map(j=>j.label+' '+(j.cap-roster[j.id].length)+' 人').join('、'):'空位已补齐');
- };
+  const missed=jobs.filter(j=>roster[j.id].length<j.cap);
+  tell(missed.length?'仍缺合适人选：'+missed.map(j=>j.label+' '+(j.cap-roster[j.id].length)+' 人').join('、'):'空位已补齐');
+ }
+ automatic=()=>allocate(false);
  $('auto').onclick=automatic;
+ fillButton.onclick=()=>allocate(true);
  window.DutyRotation={
   applyDormCarryovers,
   mark(id,name){
@@ -1907,7 +1965,7 @@ function dutyPersonRework(job,name,rework=state.reworkNames){
    state.rotation.placements.push({id,name,kind:'makeup'});render();tell('已标记补班，验收合格后结清');
   },
   owed:name=>balances.get(name)?.owed===true,
-  isMakeup:(id,name)=>!!state.rotation?.placements.some(p=>p.id===id&&p.name===name&&p.kind==='makeup')
+  isMakeup:(id,name)=>makeupNames(state,id,state.rotation?.sequenceRooms?.[id.slice(5)]).has(name)
  };
  render();
 })();
@@ -2243,9 +2301,11 @@ SOFTWARE.
  menu.addEventListener('click',event=>{if(event.target===menu){const r=menu.getBoundingClientRect();if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)menu.close();}});
 
  const controls=$('auto').parentElement;controls.classList.add('mobile-job-controls');
- $('undoMain').textContent='撤销';controls.append($('undoMain'));
+ controls.append($('fillVacancies'));
+ $('undoMain').textContent='↩️';$('undoMain').title='撤销上一步';
+ $('undoMain').setAttribute('aria-label','撤销上一步');controls.append($('undoMain'));
  for(const b of document.querySelectorAll('#mobileMore button'))if(b.textContent.includes('撤销上一步'))b.remove();
- const clear=document.createElement('button');clear.id='clearJobPeople';clear.type='button';clear.textContent='清空';clear.title='一键清除岗位人员';clear.setAttribute('aria-label','一键清除岗位人员');controls.append(clear);
+ const clear=document.createElement('button');clear.id='clearJobPeople';clear.type='button';clear.textContent='🗑️';clear.title='一键清除岗位人员';clear.setAttribute('aria-label','一键清除岗位人员');controls.append(clear);
   clear.onclick=()=>{
    if(state.layoutLocked||Object.keys(inspectionDraft).length||window.DutyCounts?.isBusy())return tell('请先解锁排版，并完成当前验收或同步');
    const keep=new Map(JOBS.map(j=>[j.id,(state.jobs[j.id]||[]).filter(n=>j.temporary?tempComplete(j.id,n):state.done.includes(n))]));
@@ -2300,8 +2360,9 @@ SOFTWARE.
  body .mobile-action-bar{bottom:calc(60px + env(safe-area-inset-bottom,0px))}
  body #layout-note{display:none!important}
  body .plan-cloud-bar.is-mobile:has(#dc-get-status:empty){display:none!important}
- body .mobile-job-controls{display:grid!important;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px!important}
+ body .mobile-job-controls{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr)) repeat(2,44px);gap:5px!important}
  body .mobile-job-controls>button{min-width:0!important;width:100%!important;min-height:44px!important;margin:0!important;padding:8px 2px!important;font-size:13px!important;white-space:nowrap!important}
+ body .mobile-job-controls #undoMain,body .mobile-job-controls #clearJobPeople{font-size:17px!important}
  body .mobile-job-controls #clearJobPeople{height:auto;border:1px solid #e7c7ca;background:#fff8f8;color:#a43136}
  body .dc-counts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;align-items:stretch}
  body .dc-counts h3,body .dc-counts p{grid-column:1/-1;margin:0;min-width:0;overflow-wrap:anywhere}
