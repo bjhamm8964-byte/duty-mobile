@@ -63,7 +63,7 @@ button.close-icon{display:inline-flex;align-items:center;justify-content:center;
 <main>
 <section class="panel left" id="personnelPanel"><div class="panel-head"><h2><span class="step">01 / 人员</span>分配栏</h2><span class="badge" id="availableCount"></span></div>
 <div class="import"><div class="row"><b id="pasteTitle" style="font-size:13px">粘贴今日去向</b><button id="hidePaste">收起</button></div><textarea id="paste" placeholder="粘贴完整今日去向，或“人员：姓名、姓名
-事项：临时清洁”，也可只粘贴姓名。"></textarea><div id="reworkOptions" hidden><div class="muted">一次粘贴多名人员，自动分配教室、走廊和卫生区岗位；不分配宿舍。原岗位普通人员返回待选库。</div></div><div class="row"><button id="getPresenceCloud" type="button">☁️ 获取云端去向</button><button class="primary" id="import">确认今日去向</button></div><div class="muted" id="importInfo" style="margin-top:8px">尚未导入名单，请点击上方“学生JS”。</div></div>
+事项：临时清洁”，也可只粘贴姓名。"></textarea><div id="reworkOptions" hidden><div class="muted">一次粘贴多名人员，自动分配教室、走廊和卫生区岗位；不分配宿舍。原岗位普通人员返回待选库。</div></div><div class="row"><button id="getPresenceCloud" type="button">☁️ 获取云端去向</button><button class="primary" id="import">应用粘贴的去向</button></div><div class="muted" id="importInfo" style="margin-top:8px">尚未导入名单，请点击上方“学生JS”。</div></div>
 <div class="toolbar"><input id="search" placeholder="搜索姓名"><select id="sort"><option value="roster">名册顺序</option><option value="count">完成次数少 → 多</option><option value="name">姓名排序</option></select><select id="filter"><option value="ready">待安排人员</option><option value="point">刚粘贴的人员</option><option value="absent">请假人员</option><option value="all">全部人员</option></select></div>
 <div class="toolbar"><select id="genderFilter" aria-label="性别筛选"><option value="">全部性别</option><option value="男">男生</option><option value="女">女生</option><option value="未知">未标性别</option></select><select id="dormFilter" aria-label="宿舍筛选"><option value="">全部宿舍</option></select><button id="boxMode">多选模式</button><button id="all">全选当前可用人员</button><button id="clear">取消选择</button></div>
 <div class="selectionbar"><span id="selectionInfo">已选0人</span><span style="font-size:12px;color:#6f8269">正常／返工分别计次</span></div>
@@ -295,7 +295,7 @@ function jobsForName(n){return JOBS.filter(j=>(state.jobs[j.id]||[]).includes(n)
 function tempComplete(id,n){return (state.tempDone?.[id]||[]).includes(n);}
 function completedNames(){return [...new Set([...state.done,...Object.values(state.tempDone||{}).flat()])];}
 function canEnter(n,id){const j=JOBS.find(j=>j.id===id);if(j.maleOnly&&genderFor(n)!=='男')return false;if(j.room&&!dormRooms().find(r=>r.room===j.room)?.members.some(m=>dormMemberName(m)===n))return false;return available(n);}
-function automatic(){if(state.students.some(s=>s.cloudOnly))return tell('当前仅有公告人员，请先导入完整学生JS再自动分配');if(Object.keys(inspectionDraft).length)return tell('验收修改尚未保存，请先确认保存或取消修改');if(!NAMES.length)return tell('先导入学生JS');if(JOBS.some(j=>state.jobs[j.id]?.length)&&JOBS.filter(j=>state.jobs[j.id]?.length).every(j=>inspectionStatus(j.id)==='pass'))return tell('全部岗位已合格，无需重新分配');if(state.presenceDate!==state.date&&!confirm('尚未导入这个日期的完整去向。仅按当前名单生成，是否继续？'))return;if(Object.values(state.jobs).some(ns=>ns.length)&&!confirm('保留已合格和重做人员，重新分配其余岗位，是否继续？'))return;const masked=Object.fromEntries(JOBS.filter(j=>jobAutoBlocked(j.id)).map(j=>[j.id,[...(state.jobs[j.id]||[])]]));let dorm;try{dorm=generateDormAssignments(state.date,[...heldReworkNames(),...Object.values(masked).flat()]).filter(r=>!jobAutoBlocked('dorm:'+r.room));for(const r of dorm){const held=heldRework('dorm:'+r.room);r.names=[...held,...r.names.filter(n=>!held.includes(n))].slice(0,Math.max(state.jobCaps?.['dorm:'+r.room]??dormRoles(r.room).length,held.length));}}catch(err){return tell(err.message);}record();const pinnedDefs=JOBS.filter(j=>heldRework(j.id).length||jobAutoBlocked(j.id)).map(j=>({...j}));state.carriedDefs=[...(state.carriedDefs||[]),...pinnedDefs.filter(j=>!(state.carriedDefs||[]).some(d=>d.id===j.id))];state.importedJobs=null;state.dormReplacements=dorm.flatMap(r=>r.replacements||[]);const held=Object.fromEntries(JOBS.map(t=>[t.id,heldRework(t.id)]));const reserved=[...dorm.flatMap(r=>r.names),...heldReworkNames(),...Object.values(masked).flat()],normal=generateAssignment(state.date,0,reserved);state.jobs={};refreshJobs();for(const r of dorm)state.jobs['dorm:'+r.room]=r.names;for(const t of normal)state.jobs[t.id]=[...(held[t.id]||[]),...t.names];for(const def of state.carriedDefs||[])if(!state.jobs[def.id]?.length)state.jobs[def.id]=held[def.id]||[];Object.assign(state.jobs,masked);state.published=false;selected.clear();render();const missing=JOBS.filter(j=>!jobAutoBlocked(j.id)&&state.jobs[j.id].length<j.cap);tell((missing.length?'已分配，仍有'+missing.length+'个岗位缺人':'已补齐其余岗位')+'；已合格和重做人员保留');}
+function automatic(){if(state.students.some(s=>s.cloudOnly))return tell('当前仅有公告人员，请先导入完整学生JS再自动分配');if(Object.keys(inspectionDraft).length)return tell('验收修改尚未保存，请先确认保存或取消修改');if(!NAMES.length)return tell('先导入学生JS');if(JOBS.some(j=>state.jobs[j.id]?.length)&&JOBS.filter(j=>state.jobs[j.id]?.length).every(j=>inspectionStatus(j.id)==='pass'))return tell('全部岗位已合格，无需重新分配');if(!state.presenceDate&&!confirm('尚未导入去向。仅按当前名单生成，是否继续？'))return;if(Object.values(state.jobs).some(ns=>ns.length)&&!confirm('保留已合格和重做人员，重新分配其余岗位，是否继续？'))return;const masked=Object.fromEntries(JOBS.filter(j=>jobAutoBlocked(j.id)).map(j=>[j.id,[...(state.jobs[j.id]||[])]]));let dorm;try{dorm=generateDormAssignments(state.date,[...heldReworkNames(),...Object.values(masked).flat()]).filter(r=>!jobAutoBlocked('dorm:'+r.room));for(const r of dorm){const held=heldRework('dorm:'+r.room);r.names=[...held,...r.names.filter(n=>!held.includes(n))].slice(0,Math.max(state.jobCaps?.['dorm:'+r.room]??dormRoles(r.room).length,held.length));}}catch(err){return tell(err.message);}record();const pinnedDefs=JOBS.filter(j=>heldRework(j.id).length||jobAutoBlocked(j.id)).map(j=>({...j}));state.carriedDefs=[...(state.carriedDefs||[]),...pinnedDefs.filter(j=>!(state.carriedDefs||[]).some(d=>d.id===j.id))];state.importedJobs=null;state.dormReplacements=dorm.flatMap(r=>r.replacements||[]);const held=Object.fromEntries(JOBS.map(t=>[t.id,heldRework(t.id)]));const reserved=[...dorm.flatMap(r=>r.names),...heldReworkNames(),...Object.values(masked).flat()],normal=generateAssignment(state.date,0,reserved);state.jobs={};refreshJobs();for(const r of dorm)state.jobs['dorm:'+r.room]=r.names;for(const t of normal)state.jobs[t.id]=[...(held[t.id]||[]),...t.names];for(const def of state.carriedDefs||[])if(!state.jobs[def.id]?.length)state.jobs[def.id]=held[def.id]||[];Object.assign(state.jobs,masked);state.published=false;selected.clear();render();const missing=JOBS.filter(j=>!jobAutoBlocked(j.id)&&state.jobs[j.id].length<j.cap);tell((missing.length?'已分配，仍有'+missing.length+'个岗位缺人':'已补齐其余岗位')+'；已合格和重做人员保留');}
 function fitFrame(){const frame=$('frame');frame.style.transform='none';frame.style.left='';frame.style.top='';frame.style.width='';frame.style.height='';}
 window.addEventListener('resize',fitFrame);
 state.students=state.students||DEFAULT_STUDENTS;state.dorm=state.dorm||DEFAULT_DORM;state.stats=state.stats||{};state.dormStats=state.dormStats||{};state.deep=!!state.deep;state.zone2=state.zone2!==false;state.presenceDate=state.presenceDate||'';NAMES=state.students.map(s=>s.name);refreshJobs();fitFrame();
@@ -358,9 +358,10 @@ else{record();for(const n of incoming){const source=jobFor(n);if(source)state.jo
 function swapInto(incoming,outgoing){if([incoming,outgoing].some(n=>jobsForName(n).some(j=>j.temporary&&tempComplete(j.id,n))))return tell('临时任务已验收，请先修改验收并保存');if([incoming,outgoing].some(n=>state.done.includes(n)))return tell('已完成人员不能交换，请通过“更正验收”修改');if(incoming===outgoing)return;const target=jobFor(outgoing),source=jobFor(incoming);if(!target)return;if(!canEnter(incoming,target.id)||source&&!canEnter(outgoing,source.id))return tell('无法交换：男厕所限男生，宿舍限本宿舍成员');record();if(source&&source.id===target.id){state.jobs[target.id]=state.jobs[target.id].map(n=>n===outgoing?incoming:n===incoming?outgoing:n);}else{state.jobs[target.id]=state.jobs[target.id].map(n=>n===outgoing?incoming:n);if(source)state.jobs[source.id]=state.jobs[source.id].map(n=>n===incoming?outgoing:n);}window.DutyIssues?.markManual(target.id,[incoming]);selected.clear();state.published=false;render();tell(source?'已交换两个岗位人员':'已替换，原人员返回待安排池');}
 function removeNames(names){if(names.some(n=>jobsForName(n).some(j=>j.temporary&&tempComplete(j.id,n))))return tell('该人员临时任务已验收，请先修改验收并保存');if(names.some(n=>state.done.includes(n))){tell('已完成人员不能撤下，请通过“更正验收”修改');return;}if(!names.some(jobFor))return;record();for(const j of JOBS)state.jobs[j.id]=state.jobs[j.id].filter(n=>!names.includes(n));for(const n of names)if(state.reworkNames)delete state.reworkNames[n];selected.clear();state.published=false;render();tell('已撤回人员池');}
 function parseNames(raw){const names=raw.trim().split(/[、，,；;\s]+/).filter(Boolean).filter(n=>n!=='无').map(resolveName);if(new Set(names).size!==names.length)throw Error('名单有重复姓名，请核对');return names;}
-function importText(){if(pasteMode==='rework'){return importReworkText();}try{const text=$('paste').value.trim();if(!NAMES.length)throw Error('先导入学生JS，再粘贴人员');if(!text)throw Error('请获取或粘贴今日去向');const suppliedDate=text.match(/^(?:去向)?日期[：:]\s*(\d{4}-\d{2}-\d{2})/m)?.[1];if(suppliedDate&&suppliedDate!==state.date)throw Error('去向日期与当前排班日期不一致');if(state.done.length)throw Error('当天已验收；请先撤销验收或切换日期');if(!/请假人员\s*[:：]/.test(text))throw Error('这里粘贴完整今日去向；人员／事项文字请点“安排返工”');let absence=null,point=null,info='',filter='ready';if(/请假人员\s*[:：]/.test(text)){const match=text.match(/请假人员\s*[:：]([^。\n\r]*)/);absence=parseNames(match[1]);const total=text.match(/在册人数\s*(\d+)\s*人/),present=text.match(/实到人数\s*(\d+)\s*人/),abs=text.match(/请假\s*(\d+)\s*人/);if(!total||!present||!abs)throw Error('去向内容需包含在册、实到、请假人数与请假名单');if(+total[1]!==NAMES.length||+present[1]+ +abs[1]!==+total[1]||+abs[1]!==absence.length)throw Error('人数与名单不一致，请重新复制完整去向');info=`已识别去向：在册${total[1]}人，在班${present[1]}人，请假${absence.length}人。`;}
-else if(/人员\s*[:：]/.test(text)){const raw=text.split(/人员\s*[:：]/)[1].split(/事项\s*[:：]/)[0].replace(/[。\n\r]+$/g,'');point=parseNames(raw);if(!point.length)throw Error('人员名单为空');filter='point';const note=text.match(/事项\s*[:：]([\s\S]*)/);info=`已识别点人${point.length}人${note?' · '+note[1].trim():''}；已选中可安排人员。`;}
-else {point=parseNames(text.replace(/[。]+$/,''));if(!point.length)throw Error('没有姓名');filter='point';info='已识别'+point.length+'人；选中后可微调岗位。';}record();if(absence!==null){state.presenceDate=state.confirmedPresenceDate=state.date;state.absent=absence;applyCarryovers();refreshJobs();let removed=0;for(const j of JOBS){removed+=state.jobs[j.id].filter(n=>absence.includes(n)).length;state.jobs[j.id]=state.jobs[j.id].filter(n=>!absence.includes(n));}for(const n of absence)if(state.reworkNames)delete state.reworkNames[n];if(removed)info+=` 已撤出${removed}名请假人员，空位待补。`;selected.clear();}if(point!==null){state.point=point;selected=new Set(point.filter(available));const blocked=point.filter(n=>!available(n));if(blocked.length)info+=' 暂不可安排：'+blocked.join('、')+'。';}state.info=info;state.published=false;$('filter').value=filter;$('search').value='';render();document.body.classList.remove('paste-open');tell('识别完成');}catch(e){tell(e.message);}}
+function importText(){
+ if(pasteMode==='rework')return importReworkText();
+ try{window.DutyPresence.apply($('paste').value);}catch(error){tell(error.message);}
+}
 $('import').onclick=importText;
 for(const id of ['search','sort','filter','genderFilter','dormFilter'])$(id).addEventListener(id==='search'?'input':'change',()=>{selected.clear();render();});$('all').onclick=()=>{selected=new Set(visibleNames().filter(personPresent));updateSelection();};$('clear').onclick=()=>{selected.clear();updateSelection();};$('boxMode').onclick=()=>{multiMode=!multiMode;$('boxMode').classList.toggle('active',multiMode);$('boxMode').textContent=multiMode?'多选中 · 点击退出':'多选模式';$('boxMode').setAttribute('aria-pressed',String(multiMode));selected.clear();updateSelection();};
 
@@ -380,7 +381,7 @@ $('dormFile').onchange=async e=>{const file=e.target.files[0];if(!file)return;tr
 
 
 function archiveDay(){if(state.executionDate&&state.executionDate!==state.date)return;state.days=state.days||{};state.days[state.date]={jobs:JSON.parse(JSON.stringify(state.jobs)),done:[...state.done],absent:[...state.absent],point:[...state.point],areaPlans:state.areaPlans||{},reworkReasons:state.reworkReasons||{},blockedJobs:state.blockedJobs||{},jobCaps:state.jobCaps||{},published:state.published,deep:state.deep,zone2:state.zone2,presenceDate:state.presenceDate,confirmedPresenceDate:state.confirmedPresenceDate,info:state.info,cloudBase:state.cloudBase||null,fixedTemplate:state.fixedTemplate||'',dormReplacements:state.dormReplacements||[],importedJobs:state.importedJobs||null,reworkNames:state.reworkNames||{},jobKinds:state.jobKinds||{},inspections:state.inspections||{},acceptanceReceipts:state.acceptanceReceipts||{},carriedDefs:state.carriedDefs||[],tempJobs:state.tempJobs||[],tempDone:state.tempDone||{},tempReceipts:state.tempReceipts||{},tempPending:state.tempPending||[]};}
-function loadDay(date){const previous={absent:[...state.absent],deep:state.deep,zone2:state.zone2,fixedTemplate:state.fixedTemplate};state.date=date;const d=state.days?.[date]?JSON.parse(JSON.stringify(state.days[date])):null;Object.assign(state,d||{jobs:{},done:[],absent:previous.absent,point:[],published:false,deep:previous.deep,zone2:previous.zone2,fixedTemplate:previous.fixedTemplate==='sequential'?'sequential':'',dormReplacements:[],importedJobs:null,reworkNames:{},presenceDate:'',info:'已沿用最近人员去向；可直接更新去向或自动分配。'});state.confirmedPresenceDate=d?d.confirmedPresenceDate:'';state.cloudBase=d?.cloudBase||null;state.areaPlans=d?.areaPlans||{};state.reworkReasons=d?.reworkReasons||{};state.blockedJobs=d?.blockedJobs||{};state.jobCaps=d?.jobCaps||{};state.completedRecords=d?.completedRecords||{};state.layoutLocked=!!d?.layoutLocked;state.workspaceDefs=d?.workspaceDefs||null;state.workspaceRoles=d?.workspaceRoles||null;state.dormTaskOverrides=d?.dormTaskOverrides||null;state.workspaceFixed=d?.workspaceFixed||null;state.cloudBase=d?.cloudBase||null;state.jobKinds=d?.jobKinds||{};state.reworkNames=d?.reworkNames||{};state.inspections=d?.inspections||{};state.acceptanceReceipts=d?.acceptanceReceipts||{};state.carriedDefs=d?.carriedDefs||[];state.tempJobs=d?.tempJobs||[];state.tempDone=d?.tempDone||{};state.tempReceipts=d?.tempReceipts||{};state.tempPending=d?.tempPending||[];applyCarryovers();}
+function loadDay(date){const previous={absent:[...state.absent],presenceDate:state.presenceDate,deep:state.deep,zone2:state.zone2,fixedTemplate:state.fixedTemplate};state.date=date;const d=state.days?.[date]?JSON.parse(JSON.stringify(state.days[date])):null;Object.assign(state,d||{jobs:{},done:[],absent:previous.absent,point:[],published:false,deep:previous.deep,zone2:previous.zone2,fixedTemplate:previous.fixedTemplate==='sequential'?'sequential':'',dormReplacements:[],importedJobs:null,reworkNames:{},presenceDate:previous.presenceDate||'',info:'已沿用最近人员去向，可直接更新去向或自动分配。'});state.confirmedPresenceDate=d?d.confirmedPresenceDate:'';state.cloudBase=d?.cloudBase||null;state.areaPlans=d?.areaPlans||{};state.reworkReasons=d?.reworkReasons||{};state.blockedJobs=d?.blockedJobs||{};state.jobCaps=d?.jobCaps||{};state.completedRecords=d?.completedRecords||{};state.layoutLocked=!!d?.layoutLocked;state.workspaceDefs=d?.workspaceDefs||null;state.workspaceRoles=d?.workspaceRoles||null;state.dormTaskOverrides=d?.dormTaskOverrides||null;state.workspaceFixed=d?.workspaceFixed||null;state.cloudBase=d?.cloudBase||null;state.jobKinds=d?.jobKinds||{};state.reworkNames=d?.reworkNames||{};state.inspections=d?.inspections||{};state.acceptanceReceipts=d?.acceptanceReceipts||{};state.carriedDefs=d?.carriedDefs||[];state.tempJobs=d?.tempJobs||[];state.tempDone=d?.tempDone||{};state.tempReceipts=d?.tempReceipts||{};state.tempPending=d?.tempPending||[];applyCarryovers();}
 
 async function exportAnnouncementFile(payload){const filename=String(payload.className||'班级').replace(/[\\/:*?"<>|]/g,'_')+'_值日公告_'+payload.date+'.js';const text='window.DUTY_BOARD_DATA = '+JSON.stringify(payload,null,2)+';\n';const file=new File([text],filename,{type:'application/javascript;charset=utf-8'});if(true&&typeof navigator.share==='function'&&typeof navigator.canShare==='function'&&navigator.canShare({files:[file]})){try{await navigator.share({files:[file],title:payload.className+'值日公告'});return true;}catch(err){if(err.name==='AbortError'){tell('已取消导出，安排未重新确认');return false;}}}const url=URL.createObjectURL(file);const a=document.createElement('a');a.href=url;a.download=filename;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);return true;}
 function download(filename,text){const url=URL.createObjectURL(new Blob([text],{type:'text/plain;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
@@ -388,8 +389,8 @@ function setPoolCollapsed(collapsed){document.body.classList.toggle('pool-collap
 $('togglePool').onclick=()=>setPoolCollapsed(!document.body.classList.contains('pool-collapsed'));
 try{setPoolCollapsed(localStorage.getItem('duty-pool-collapsed')==='true');}catch{setPoolCollapsed(false);}
 $('showPaste').onclick=()=>openPaste('attendance');$('showRework').onclick=openTaskDialog;$('hidePaste').onclick=()=>document.body.classList.remove('paste-open');$('showPreview').onclick=()=>document.body.classList.add('preview-open');$('hidePreview').onclick=()=>document.body.classList.remove('preview-open');$('showSettings').onclick=()=>document.body.classList.add('settings-open');$('closeSettings').onclick=()=>document.body.classList.remove('settings-open');$('finishMain').onclick=()=>$('complete').click();$('undoMain').onclick=()=>$('undo').click();
-$('backup').onclick=async()=>{await photoReady;save();download('值日管理_私有备份_'+state.date+'.json',JSON.stringify({...state,photos:photoCache}));};$('restore').onclick=()=>$('backupFile').click();
-$('backupFile').onchange=async e=>{try{const file=e.target.files[0];if(!file)return;const data=JSON.parse(await file.text());if(!Array.isArray(data.students)||!data.jobs||!data.stats||!data.dormStats||!data.date||!data.counts||!data.dorm||!Array.isArray(data.done)||!Array.isArray(data.paused)||!Array.isArray(data.absent))throw Error('不是本管理端的完整备份');if(!confirm('恢复备份将替换本机记录，是否继续？'))return;await photoReady;const photos=Object.fromEntries(Object.entries(data.photos||{}).map(([n,v])=>[n,safePhoto(v)]).filter(([,v])=>v));await persistPhotos(photos);photoCache=photos;delete data.photos;record();state=data;NAMES=state.students.map(s=>s.name);selected.clear();render();tell('备份已恢复');}catch(err){tell(err.message);}finally{e.target.value='';}};
+$('backup').onclick=async()=>{await photoReady;save();download('值日管理_私有备份_'+state.date+'.json',JSON.stringify({...state,photos:photoCache,issueCache:window.DutyIssues?.exportCache()}));};$('restore').onclick=()=>$('backupFile').click();
+$('backupFile').onchange=async e=>{try{const file=e.target.files[0];if(!file)return;const data=JSON.parse(await file.text());if(!Array.isArray(data.students)||!data.jobs||!data.stats||!data.dormStats||!data.date||!data.counts||!data.dorm||!Array.isArray(data.done)||!Array.isArray(data.paused)||!Array.isArray(data.absent))throw Error('不是本管理端的完整备份');if(!confirm('恢复备份将替换本机记录，是否继续？'))return;await photoReady;const photos=Object.fromEntries(Object.entries(data.photos||{}).map(([n,v])=>[n,safePhoto(v)]).filter(([,v])=>v));await persistPhotos(photos);photoCache=photos;delete data.photos;window.DutyIssues?.restoreCache(data.issueCache);delete data.issueCache;record();state=data;NAMES=state.students.map(s=>s.name);selected.clear();render();tell('备份已恢复');}catch(err){tell(err.message);}finally{e.target.value='';}};
 $('exportJS').onclick=()=>{const payload={version:state.date,date:state.date,weekStart:state.date,weekLabel:state.date+'当日值日',dayOrder:[state.date],days:{[state.date]:JOBS.filter(j=>state.jobs[j.id].length).map(j=>({taskId:j.id,task:j.room?'宿舍 '+j.room:j.label,temporary:!!j.temporary,completionKind:j.completionKind,allowOverlap:!!j.temporary,names:state.jobs[j.id],notes:state.jobs[j.id].map(n=>j.cloudNotes?.[n]??(dutyPersonRework(j,n)?'返工':j.temporary?'临时替补':j.room&&isSupplement(n,j.room)?'补充人员':''))}))}};download('duty-data-'+state.date+'.js','window.FIND_PERSON_DUTY_DATA = '+JSON.stringify(payload,null,2)+';\n');};
 function currentDormReplacements(){const records=[];for(const j of JOBS.filter(j=>j.room)){const base=fixedRoomNames(j.room);if(!base)continue;const current=state.jobs[j.id]||[],missing=base.filter(n=>!current.includes(n)&&(state.absent.includes(n)||state.paused.includes(n))),extras=current.filter(n=>!base.includes(n));const usedOld=new Set(),usedNew=new Set();for(const r of state.dormReplacements||[]){if(r.room===j.room&&missing.includes(r.oldName)&&extras.includes(r.newName)&&!usedOld.has(r.oldName)&&!usedNew.has(r.newName)){records.push({...r,reason:dormUnavailableReason(r.oldName)});usedOld.add(r.oldName);usedNew.add(r.newName);}}const remaining=missing.filter(n=>!usedOld.has(n)),newNames=extras.filter(n=>!usedNew.has(n));for(let i=0;i<Math.min(remaining.length,newNames.length);i++)records.push({room:j.room,oldName:remaining[i],newName:newNames[i],reason:dormUnavailableReason(remaining[i])});}return records;}
 function buildPrint(){const sheet=$('printSheet');sheet.replaceChildren();const header=document.createElement('header');const title=document.createElement('h1');title.textContent=state.className+' · 值日安排';const date=document.createElement('p');date.textContent=state.date+' / '+(state.published?'已发布':'草稿');header.append(title,date);sheet.append(header);const columns=document.createElement('div');columns.className='print-columns';for(const group of ['教室与走廊','卫生区','宿舍值日']){const col=document.createElement('section');const heading=document.createElement('h2');heading.textContent=group;col.append(heading);const jobs=JOBS.filter(j=>state.jobs[j.id]?.length&&(group==='卫生区'?j.area.includes('卫生区'):j.area===group||(group==='教室与走廊'&&j.temporary)));if(!jobs.length)continue;for(const j of jobs){const row=document.createElement('div');row.className='print-row';const label=document.createElement('b');label.textContent=j.label;const names=document.createElement('div');if(j.room){state.jobs[j.id].forEach((n,i)=>{const line=document.createElement('div');line.textContent=n+(dutyPersonRework(j,n)?'（返工）':isSupplement(n,j.room)?'（补充）':'')+'：'+dormRoles(j.room)[i];names.append(line);});}else names.textContent=state.jobs[j.id].map(n=>n+(dutyPersonRework(j,n)?'（返工）':'')).join('、');row.append(label,names);col.append(row);}columns.append(col);}sheet.append(columns);const footer=document.createElement('footer');const replacements=currentDormReplacements();if(replacements.length){const note=document.createElement('div');note.className='print-substitutions';note.textContent='替补备注：'+replacements.map(r=>r.newName+'替补'+r.oldName+'（'+r.room+'，'+r.reason+'）').join('；')+'。';footer.append(note);}const hint=document.createElement('div');hint.textContent='按岗位完成任务，工具清洗归位。临时调整以最新公告为准。';footer.append(hint);sheet.append(footer);}
@@ -440,12 +441,32 @@ function pendingRework(includeToday=false){
       entries.set(key,{sourceDate:date,targetDate:nextDutyDate(date),def,names:redo});
     }
   }
+  let latestIssue;
   for(const entry of entries.values()){
     if(entry.targetDate>state.date&&!(includeToday&&entry.sourceDate===state.date))continue;
     for(const name of entry.names){
+      // A retry belongs to the original issue, even after moving to a
+      // different job. Only the newest saved failure may schedule another.
+      const origin=entry.sourceDate===state.date?state:state.days?.[entry.sourceDate];
+      const placement=origin?.issuePlacements?.find(p=>p.id===entry.def?.id&&p.name===name);
+      if(placement?.sources?.length){
+        latestIssue??=window.DutyIssues?.historyBySource();
+        const retrySources=placement.sources.filter(source=>{
+          const last=latestIssue?.(name,source);
+          return last?.result==='redo'&&last.date===entry.sourceDate&&last.id===entry.def.id;
+        });
+        if(retrySources.length&&NAMES.includes(name))pending.set(name,{...entry,retrySources});
+        continue;
+      }
       const completed=records.some(([date,day])=>date>=entry.targetDate&&
         ((day.done||[]).includes(name)||Object.values(day.tempDone||{}).some(names=>names.includes(name))));
-      if(!completed&&NAMES.includes(name))pending.set(name,entry);
+      // A later room assignment already took up the earlier redo. Await its
+      // own result instead of carrying the old failure into every new plan.
+      const id=entry.def?.id;
+      const rescheduled=state.fixedTemplate==='sequential'&&id?.startsWith('dorm:')&&
+        records.some(([date,day])=>date>=entry.targetDate&&date<state.date&&
+          day.jobs?.[id]?.includes(name)&&!day.absent?.includes(name));
+      if(!completed&&!rescheduled&&NAMES.includes(name))pending.set(name,entry);
     }
   }
   return pending;
@@ -475,7 +496,7 @@ $('confirmDuty').onclick=()=>{if(!pendingDuty.length)return;record();archiveDay(
 let pasteMode='attendance';
 function heldRework(id){const redo=inspectionStatus(id)==='redo',temporary=JOBS.find(j=>j.id===id)?.temporary;return (state.jobs[id]||[]).filter(n=>state.done.includes(n)||tempComplete(id,n)||((temporary||JOBS.some(j=>j.temporary&&j.overlapNames?.includes(n))||state.reworkNames?.[n]||redo)&&personPresent(n)));}
 function heldReworkNames(){return [...new Set(Object.keys(state.jobs).flatMap(heldRework))];}
-function openPaste(mode){mobileScroll.people=0;setMobileView('people');setPoolCollapsed(false);if(mode==='rework'&&state.presenceDate!==state.date){tell('先粘贴这个日期的今日去向，再安排返工');mode='attendance';}pasteMode=mode;$('getPresenceCloud').hidden=mode!=='attendance';$('paste').value='';$('pasteTitle').textContent=mode==='attendance'?'① 获取或粘贴今日去向':'③ 粘贴找人App点人的人员／事项';$('paste').placeholder=mode==='attendance'?'粘贴在册、实到、请假人数和请假名单的完整文字':'人员：姓名、姓名\n事项：需要完成的劳动任务\n也可只粘贴姓名';$('import').textContent=mode==='attendance'?'确认今日去向':'自动安排这些人员';$('reworkOptions').hidden=mode!=='rework';document.body.classList.add('paste-open');$('paste').focus();}
+function openPaste(mode){mobileScroll.people=0;setMobileView('people');setPoolCollapsed(false);if(mode==='rework'&&!state.presenceDate){tell('先获取或粘贴去向，再安排返工');mode='attendance';}pasteMode=mode;$('getPresenceCloud').hidden=mode!=='attendance';$('paste').value='';$('pasteTitle').textContent=mode==='attendance'?'① 获取或粘贴最新去向':'③ 粘贴找人App点人的人员／事项';$('paste').placeholder=mode==='attendance'?'粘贴在册、实到、请假人数和请假名单的完整文字':'人员：姓名、姓名\n事项：需要完成的劳动任务\n也可只粘贴姓名';$('import').textContent=mode==='attendance'?'应用粘贴的去向':'自动安排这些人员';$('reworkOptions').hidden=mode!=='rework';document.body.classList.add('paste-open');$('paste').focus();}
 let pendingBatchResume=null;
 function resumeBatch(){if(!pendingBatchResume)return;const saved=pendingBatchResume;pendingBatchResume=null;openBatchDialog();$('batchText').value=saved.text;document.querySelector('input[name=batchPolicy][value='+saved.policy+']').checked=true;recognizeBatch();}
 $('batchAddArea').onclick=()=>{pendingBatchResume={text:$('batchText').value,policy:document.querySelector('input[name=batchPolicy]:checked').value};$('batchDialog').close();openTaskDialog();};
@@ -618,10 +639,8 @@ $('savePause').onclick=()=>{
   for(const [i,row] of payload.assignments.entries()){
    const job=assigned[i];if(!job)continue;
    row.notes=row.names.map((name,k)=>{
-    const note=row.notes[k]||'',reason=state.reworkReasons?.[job.id]?.[name];
-    if(!reason||!dutyPersonRework(job,name))return note;
-    const extra=note.replace(/返工|处罚/g,'').replace(/^[\s·、，；;]+|[\s·、，；;]+$/g,'');
-    return ((extra?extra+' · ':'')+'返工：'+reason).slice(0,40);
+    const note=row.notes?.[k]||'';
+    return dutyPersonRework(job,name)||/返工|处罚/.test(note)?'返工':note;
    });
   }
   return payload;
@@ -932,8 +951,8 @@ $('savePause').onclick=()=>{
 
  }
  const style=document.createElement('style');style.textContent='.plan-cloud-bar{padding:8px 24px 10px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;flex-shrink:0}.plan-cloud-bar button{min-height:44px}.plan-cloud-bar span{font-size:12px;color:#557164;line-height:1.5}.plan-cloud-bar.is-mobile{padding:10px 12px 0;gap:6px}.plan-cloud-bar.is-mobile button{width:100%}';document.head.append(style);
- 
- if(!mobile){const compact=document.createElement('style');compact.textContent='.duty-compact-controls #frame>header{height:56px;min-height:56px;flex-basis:56px;padding-block:6px}.duty-compact-controls .middle>.panel-head{padding:10px 16px 8px}.duty-compact-controls .middle>.panel-head .step{display:none}.duty-compact-controls .middle>.auto-controls{gap:6px;margin:0 16px 6px;align-items:center}.duty-compact-controls .auto-controls .plan-cloud-bar{display:contents}.duty-compact-controls .auto-controls #auto,.duty-compact-controls .auto-controls #dc-get-plan,.duty-compact-controls .auto-controls #layout-confirm,.duty-compact-controls .auto-controls #undoMain,.duty-compact-controls .auto-controls #showRework{flex:0 0 auto;width:auto;min-height:38px;padding:8px 10px;font-size:13px;white-space:nowrap}.duty-compact-controls .auto-controls label{white-space:nowrap}.duty-compact-controls .auto-controls #fixedTemplate{max-width:145px;font-size:12px;padding:8px}.duty-compact-controls .auto-controls #dc-get-status{order:10;flex:1 0 100%;font-size:12px;line-height:1.4}.duty-compact-controls #dc-get-status:empty{display:none}.duty-compact-controls #layout-note{padding:3px 16px 5px;font-size:12px;line-height:1.4}.duty-compact-controls .completion{padding:9px 18px}.duty-compact-controls.preview-open .right{top:56px}.duty-compact-controls #personnelPanel>.panel-head{padding:8px 14px 6px}.duty-compact-controls #personnelPanel>.panel-head .step{display:none}.duty-compact-controls #personnelPanel>.toolbar{padding:0 14px 6px;gap:6px}.duty-compact-controls #personnelPanel>.toolbar input,.duty-compact-controls #personnelPanel>.toolbar select{height:34px;padding:6px;font-size:12px}.duty-compact-controls #personnelPanel>.toolbar #search{width:100px}.duty-compact-controls #personnelPanel>.toolbar #sort{width:112px}.duty-compact-controls #personnelPanel>.toolbar #filter{width:128px}.duty-compact-controls .pool-extra-filters{margin:0 14px;border-top:1px solid #e5ece6}.duty-compact-controls .pool-extra-filters>summary{display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;min-height:30px;font-size:12px;color:#496b5b}.duty-compact-controls .pool-extra-filters>summary>span:before{content:"▸ ";color:#75827c}.duty-compact-controls .pool-extra-filters[open]>summary>span:before{content:"▾ "}.duty-compact-controls .pool-extra-filters .selectionbar{display:block;padding:0;background:none;font-size:12px}.duty-compact-controls .pool-extra-filters .selectionbar>span:last-child{display:none}.duty-compact-controls .pool-extra-filters>.toolbar{padding:4px 0 8px;flex-wrap:wrap;gap:6px}.duty-compact-controls .pool-extra-filters select,.duty-compact-controls .pool-extra-filters button{height:32px;min-height:32px;font-size:12px;padding:5px 8px}.duty-compact-controls #returnTarget{margin:4px 14px 0;padding:5px;font-size:11px}.duty-compact-controls #pool{padding-top:10px}.duty-compact-controls #personnelPanel>.footer-note{padding:7px 14px;font-size:10px}.duty-compact-controls #personnelPanel>.panel-head{align-items:flex-end;gap:8px}.duty-compact-controls #personnelPanel>.panel-head h2{flex:0 0 auto;line-height:1.2}.duty-compact-controls .pool-header-actions{display:flex;align-items:flex-end;gap:4px;margin-left:auto;min-width:0}.duty-compact-controls .pool-header-actions button{font-size:12px;line-height:1.2;min-height:29px;padding:6px;white-space:nowrap}.duty-compact-controls .pool-header-actions .badge{font-size:11px;line-height:1.2;padding:7px 6px;white-space:nowrap}';document.head.append(compact);}
+
+ if(!mobile){const compact=document.createElement('style');compact.textContent='.duty-compact-controls #frame>header{height:56px;min-height:56px;flex-basis:56px;padding-block:6px}.duty-compact-controls .middle>.panel-head{padding:10px 16px 8px}.duty-compact-controls .middle>.panel-head .step{display:none}.duty-compact-controls .middle>.auto-controls{gap:6px;margin:0 16px 6px;align-items:center}.duty-compact-controls .auto-controls .plan-cloud-bar{display:contents}.duty-compact-controls .auto-controls #auto,.duty-compact-controls .auto-controls #fillVacancies,.duty-compact-controls .auto-controls #dc-get-plan,.duty-compact-controls .auto-controls #layout-confirm,.duty-compact-controls .auto-controls #undoMain,.duty-compact-controls .auto-controls #showRework{flex:0 0 auto;width:auto;min-height:38px;padding:8px 10px;font-size:13px;white-space:nowrap}.duty-compact-controls .auto-controls :is(#dc-get-plan,#auto,#fillVacancies,#layout-confirm){inline-size:7.25em;block-size:39px;display:inline-flex;align-items:center;justify-content:center;line-height:1.35}.duty-compact-controls .auto-controls label{white-space:nowrap}.duty-compact-controls .auto-controls #fixedTemplate{max-width:145px;font-size:12px;padding:8px}.duty-compact-controls .auto-controls #dc-get-status{order:10;flex:1 0 100%;font-size:12px;line-height:1.4}.duty-compact-controls #dc-get-status:empty{display:none}.duty-compact-controls #layout-note{padding:3px 16px 5px;font-size:12px;line-height:1.4}.duty-compact-controls .completion{padding:9px 18px}.duty-compact-controls.preview-open .right{top:56px}.duty-compact-controls #personnelPanel>.panel-head{padding:8px 14px 6px}.duty-compact-controls #personnelPanel>.panel-head .step{display:none}.duty-compact-controls #personnelPanel>.toolbar{padding:0 14px 6px;gap:6px}.duty-compact-controls #personnelPanel>.toolbar input,.duty-compact-controls #personnelPanel>.toolbar select{height:34px;padding:6px;font-size:12px}.duty-compact-controls #personnelPanel>.toolbar #search{width:100px}.duty-compact-controls #personnelPanel>.toolbar #sort{width:112px}.duty-compact-controls #personnelPanel>.toolbar #filter{width:128px}.duty-compact-controls .pool-extra-filters{margin:0 14px;border-top:1px solid #e5ece6}.duty-compact-controls .pool-extra-filters>summary{display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;min-height:30px;font-size:12px;color:#496b5b}.duty-compact-controls .pool-extra-filters>summary>span:before{content:"▸ ";color:#75827c}.duty-compact-controls .pool-extra-filters[open]>summary>span:before{content:"▾ "}.duty-compact-controls .pool-extra-filters .selectionbar{display:block;padding:0;background:none;font-size:12px}.duty-compact-controls .pool-extra-filters .selectionbar>span:last-child{display:none}.duty-compact-controls .pool-extra-filters>.toolbar{padding:4px 0 8px;flex-wrap:wrap;gap:6px}.duty-compact-controls .pool-extra-filters select,.duty-compact-controls .pool-extra-filters button{height:32px;min-height:32px;font-size:12px;padding:5px 8px}.duty-compact-controls #returnTarget{margin:4px 14px 0;padding:5px;font-size:11px}.duty-compact-controls #pool{padding-top:10px}.duty-compact-controls #personnelPanel>.footer-note{padding:7px 14px;font-size:10px}.duty-compact-controls #personnelPanel>.panel-head{align-items:flex-end;gap:8px}.duty-compact-controls #personnelPanel>.panel-head h2{flex:0 0 auto;line-height:1.2}.duty-compact-controls .pool-header-actions{display:flex;align-items:flex-end;gap:4px;margin-left:auto;min-width:0}.duty-compact-controls .pool-header-actions button{font-size:12px;line-height:1.2;min-height:29px;padding:6px;white-space:nowrap}.duty-compact-controls .pool-header-actions .badge{font-size:11px;line-height:1.2;padding:7px 6px;white-space:nowrap}';document.head.append(compact);}
  const scope=()=>JSON.stringify(cloud.getConfig());
  function hasAcceptance(){return (state.done||[]).length||Object.values(state.tempDone||{}).some(ns=>ns.length)||Object.keys(state.inspections||{}).length||Object.keys(state.acceptanceReceipts||{}).length;}
  function parse(plan,date){
@@ -976,7 +995,10 @@ $('savePause').onclick=()=>{
    if(!entry.revision){status.textContent=date+' 尚未发布；保留本机安排。';return tell(status.textContent);}
    const parsed=parse(entry.plan,date);
    if(Object.values(state.jobs).some(ns=>ns.length)&&!confirm('获取 '+date+' 的云端已发布安排，将替换本机该日安排（可撤销）。不会修改服务器，也不计完成次数。继续吗？'))return;
+   const links=await window.DutyIssues?.restorePlan(parsed,date);
+   if(scope()!==connection||JSON.stringify(state)!==before)throw Error('获取期间内容已改变，请重新获取');
    record();archiveDay();
+   state.issuePlacements=links||[];window.DutyIssues?.resetBaseline();
    for(const name of parsed.missing){state.students.push({id:name,name,aliases:[],gender:'',origin:'',rotationPaused:false,cloudOnly:true});state.counts[name]=state.counts[name]||0;}
    NAMES=state.students.map(s=>s.name);
    state.reworkReasons=parsed.reworkReasons;state.jobs=parsed.jobs;state.jobKinds={};state.importedJobs=parsed.defs;state.dormTaskOverrides=null;state.reworkNames=parsed.reworkNames;state.className=entry.plan.className;
@@ -1003,7 +1025,7 @@ $('savePause').onclick=()=>{
  const button=document.createElement('button');button.id='dc-publish';button.textContent='☁️ 确认安排 · 发布到教室';button.className='primary';$('publish').before(button);
  const status=document.createElement('span');status.id='dc-status';button.after(status);
  const config=document.createElement('button');config.id='dc-config';config.textContent='☁️ 教室云同步设置';config.onclick=cloud.open;$('settings').append(config);
- function ready(){status.textContent=cloud.ready()?'已配置云连接 · 发布后白板约5分钟内自动接收':'尚未连接教室 · 可先导出公告JS';}
+ function ready(){status.textContent=cloud.ready()?'已配置云连接 · 发布后白板约15分钟内自动接收':'尚未连接教室 · 可先导出公告JS';}
  window.addEventListener('duty-cloud-config',ready);ready();
  const identity=p=>JSON.stringify({...p,generatedAt:''});
  button.onclick=async()=>{
@@ -1017,13 +1039,15 @@ $('savePause').onclick=()=>{
   const payload=announcementPayload(),snapshot=identity(payload),originalText=button.textContent,base=planCloud()?.capture();
   button.disabled=true;button.textContent='☁️ 正在发布…';
   try{
+   await window.DutyIssues?.beforePublish();
+   if(identity(announcementPayload())!==snapshot)throw Error('安排已修改，请核对后重新发布');
    const current=await cloud.request({action:'read',dates:[payload.date]});
    if(current.access!=='manager')throw Error('当前凭证不能发布，请重新设置教师凭证');
    const entry=current.entries.find(e=>e.date===payload.date);if(!entry)throw Error('云端日期响应错误');
    planCloud()?.verify(base,entry);
    if(entry.revision&&!confirm(payload.date+' 已有云端公告。确认用当前安排覆盖吗？'))return;
    const receipt=await cloud.request({action:'publish',plan:payload,expectedRevision:entry.revision});
-   if(identity(announcementPayload())===snapshot){record();state.published=true;planCloud()?.published(receipt);window.DutyLayout?.published(receipt.date);render();status.textContent='☁️ '+receipt.date+' 已发布 · '+new Date(receipt.publishedAt).toLocaleTimeString('zh-CN',{timeZone:'Asia/Shanghai',hour:'2-digit',minute:'2-digit'})+' · 白板约5分钟内接收';tell('已发布到教室；白板打开时自动接收');}
+   if(identity(announcementPayload())===snapshot){record();state.published=true;planCloud()?.published(receipt);window.DutyLayout?.published(receipt.date);render();status.textContent='☁️ '+receipt.date+' 已发布 · '+new Date(receipt.publishedAt).toLocaleTimeString('zh-CN',{timeZone:'Asia/Shanghai',hour:'2-digit',minute:'2-digit'})+' · 白板约15分钟内接收';tell('已发布到教室；白板打开时自动接收');}
    else{status.textContent='☁️ '+receipt.date+' 的发布快照已上传，当前修改尚未发布';tell('已发布刚才确认的安排；你后续的修改仍为草稿，请核对后再次发布');}
   }catch(e){status.textContent='发布未成功：'+e.message;tell('发布失败：'+e.message+'。可重试或导出公告JS备用');}
   finally{button.disabled=false;button.textContent=originalText;}
@@ -1085,10 +1109,11 @@ $('savePause').onclick=()=>{
   }
   state.done=[...new Set(state.done)];
  }
- function accept(result){
+ function accept(result,inspection=false){
   if(result.access!=='manager'||!result.revision||result.ledger?.schema!=='duty-count-ledger-v1'||!result.totals)throw Error('次数响应格式错误，本机未改变');
   state.counts=result.totals.counts;state.stats=result.totals.stats;state.dormStats=result.totals.dormStats;
   state.cloudCounts={scope:scope(),revision:result.revision,ledger:result.ledger,updatedAt:new Date().toISOString()};
+  if(!inspection)window.DutyIssues?.resetBaseline();
   hydrate();render();status();
  }
  async function refresh(options={}){
@@ -1140,10 +1165,16 @@ $('savePause').onclick=()=>{
   });
   const date=state.date,draft=JSON.stringify(inspectionDraft),jobsSnapshot=JSON.stringify(state.jobs);busy=true;$('saveInspection').disabled=true;
   try{
+   if(state.issuePlacements?.length && window.DutyIssues) {
+    await window.DutyIssues.beforePublish();
+    if(date!==state.date||JSON.stringify(state.jobs)!==jobsSnapshot||JSON.stringify(inspectionDraft)!==draft)throw Error('验收已变化，请重新保存');
+   }
    const result=await send([{date,changes}]);
    if(plans&&state.date===date&&JSON.stringify(state.jobs)===jobsSnapshot){for(const [id,p] of plans)window.DutyIndividuals.remember(id,p);}
    else if(state.date===date&&JSON.stringify(state.jobs)===jobsSnapshot){state.inspections=state.inspections||{};state.reworkNames=state.reworkNames||{};for(const [id,e] of entries){const j=JOBS.find(j=>j.id===id);if(e.status==='pass'&&inspectionStatus(id)==='redo'){if(j.temporary){const def=tempDefinition(id);if(def)def.completionKind='rework';}else for(const n of state.jobs[id])state.reworkNames[n]=id;}state.inspections[id]={status:e.status,names:JSON.stringify(state.jobs[id])};queueNextDay([id],e.status);}}
-   if(state.date===date&&JSON.stringify(inspectionDraft)===draft)inspectionDraft={};accept(result);tell('验收已保存到云端，正常／返工次数已统一更新');
+   if(state.date===date&&JSON.stringify(inspectionDraft)===draft)inspectionDraft={};accept(result,true);
+   try{await window.DutyIssues?.flush();tell('验收已保存到云端，正常／返工次数已统一更新');}
+   catch(err){message.textContent='次数已保存，登记未同步，请重新获取问题登记。'+err.message;tell(message.textContent);}
   }catch(e){message.textContent='验收未确认同步：'+e.message;tell(message.textContent+'；当前选择保留');}
   finally{busy=false;render();}
  };
@@ -1547,84 +1578,95 @@ function dutyPersonRework(job,name,rework=state.reworkNames){
  document.head.append(style);
 })();
 
-// Fetch a preview; the existing confirmation applies all roster and layout checks.
+// The latest report supplies availability. Its date never selects the duty day.
 (function(){
- const button=$('getPresenceCloud');
- if(typeof setMobileView==='function'){
-  const quick=document.createElement('button');
-  quick.id='refreshCloudPresence';
-  quick.type='button';
-  quick.textContent='获取云端去向';
-  const toolbar=$('filter').closest('.toolbar');
-  toolbar.before(quick);
-
-  async function refreshPresence(){
-   const cloud=window.DutyCloud;
-   if(!cloud.ready())return cloud.open();
-   if(!NAMES.length)return tell('请先导入学生JS');
-   if(quick.disabled)return;
-   const current=state,date=state.date,scope=cloud.getConfig().scope,roster=NAMES;
-   quick.disabled=button.disabled=true;
-   quick.textContent=button.textContent='获取中…';
-   try{
-    const data=await cloud.request({action:'presence-latest'});
-    if(state!==current||state.date!==date||NAMES!==roster||scope!==cloud.getConfig().scope)return tell('当前排班或连接已变化，请重新获取');
-    if(data.text===null)return tell('尚未收到去向，请先在找人 App 发送');
-    const text=typeof data.text==='string'?data.text:'';
-    const summary=text.match(/在册人数\s*(\d+)\s*人，今日实到人数\s*(\d+)\s*人，请假\s*(\d+)\s*人，请假人员[：:]([^。\r\n]*)/);
-    if(!summary)throw Error('云端去向格式无效');
-    const [,total,present,absentCount,names]=summary;
-    const absence=parseNames(names);
-    if(+total!==NAMES.length||+present + +absentCount!==+total||+absentCount!==absence.length)throw Error('云端去向与本机名册人数不一致');
-
-    record();
-    state.absent=absence;
-    state.presenceDate=validDay(data.date)?data.date:'';
-    state.confirmedPresenceDate=state.presenceDate===date?date:'';
-    state.info=`云端最新去向${data.date?'（'+data.date+'）':''} · 在班 ${present} 人 · 不在班 ${absence.length} 人`;
-    selected.clear();
-    for(const id of ['search','genderFilter','dormFilter'])$(id).value='';
-    $('filter').value='ready';
-    document.body.classList.remove('paste-open');
-    setPoolCollapsed(false);
-    if(mobileView!=='people'){
-     mobileScroll.people=0;
-     setMobileView('people');
-    }
-    render();
-    tell(state.info);
-   }catch(error){tell(error.message);}
-   finally{
-    quick.disabled=button.disabled=false;
-    quick.textContent='获取云端去向';
-    button.textContent='☁️ 获取云端去向';
+ 'use strict';
+ const button=$('getPresenceCloud'), mobile=typeof setMobileView==='function';
+ const quick=mobile?document.createElement('button'):null;
+ if(quick){
+  quick.id='refreshCloudPresence';quick.type='button';quick.textContent='获取云端去向';
+  $('filter').closest('.toolbar').before(quick);
+ }
+ function checkEditable(){
+  if(state.layoutLocked)throw Error('排版已固定，请先重新调整或切换日期');
+  if(!NAMES.length)throw Error('请先导入学生JS');
+  if(window.DutyCounts?.isBusy()||Object.keys(inspectionDraft).length)throw Error('请先完成或取消验收修改');
+  if(completedNames().length)throw Error('当天已有验收，请切换到待排班日期');
+ }
+ function apply(text,sourceDate){
+  checkEditable();
+  if(typeof text!=='string'||!text.trim())throw Error('请获取或粘贴完整去向');
+  const list=text.match(/请假人员\s*[:：]([^。\n\r]*)/);
+  const total=text.match(/在册人数\s*(\d+)\s*人/),present=text.match(/实到人数\s*(\d+)\s*人/),abs=text.match(/请假\s*(\d+)\s*人/);
+  if(!list||!total||!present||!abs)throw Error('去向内容需包含在册、实到、请假人数与请假名单');
+  const absence=parseNames(list[1]);
+  if(+total[1]!==NAMES.length||+present[1]+ +abs[1]!==+total[1]||+abs[1]!==absence.length)throw Error('人数与名单不一致，请核对完整去向');
+  const reported=sourceDate||text.match(/^(?:去向)?日期[：:]\s*(\d{4}-\d{2}-\d{2})/m)?.[1];
+  const source=validDay(reported)?reported:'';
+  record();
+  state.absent=absence;
+  state.presenceDate=source||state.date;
+  // A report from another date may exclude people, but cannot create a
+  // fixed-table absence debt for a day on which no absence was confirmed.
+  state.confirmedPresenceDate=!source||source===state.date?state.date:'';
+  const away=new Set(absence);
+  let removed=0;
+  for(const [id,names] of Object.entries(state.jobs)){
+   const keep=names.filter(n=>!away.has(n));
+   if(keep.length===names.length)continue;
+   removed+=names.length-keep.length;
+   state.jobs[id]=keep;
+   const entry=state.inspections?.[id];
+   if(entry?.names===JSON.stringify(names)){
+    entry.names=JSON.stringify(keep);
+    if(entry.people)entry.people=Object.fromEntries(keep.map(n=>[n,entry.people[n]||'pending']));
+    if(entry.rework)entry.rework=entry.rework.filter(n=>!away.has(n));
    }
   }
-
-  quick.onclick=button.onclick=refreshPresence;
-  return;
+  for(const n of absence)if(state.reworkNames)delete state.reworkNames[n];
+  if(removed)state.published=false;
+  state.info=(source?'去向来源 '+source+' · ':'')+'用于 '+state.date+' · 在班 '+present[1]+' 人 · 请假 '+absence.length+' 人'+
+   (removed?' · 已撤出 '+removed+' 人，空位待补':'');
+  selected.clear();
+  for(const id of ['search','genderFilter','dormFilter'])$(id).value='';
+  $('filter').value='ready';document.body.classList.remove('paste-open');setPoolCollapsed(false);
+  if(mobile&&mobileView!=='people'){mobileScroll.people=0;setMobileView('people');}
+  render();tell(state.info);
  }
- button.onclick=async()=>{
+ window.DutyPresence={apply};
+ async function refreshPresence(){
   const cloud=window.DutyCloud;
+  if(button.disabled)return;
+  try{checkEditable();}catch(error){return tell(error.message);}
   if(!cloud.ready())return cloud.open();
-  const date=state.date,scope=cloud.getConfig().scope,original=$('paste').value;
+  const current=state,date=state.date,scope=cloud.getConfig().scope,roster=NAMES;
+  const original=$('paste').value,fromDialog=document.body.classList.contains('paste-open');
+  const snapshot=JSON.stringify(state.jobs);
   button.disabled=true;button.textContent='获取中…';
+  if(quick){quick.disabled=true;quick.textContent='获取中…';}
   try{
    const data=await cloud.request({action:'presence-latest'});
-   if(state.date!==date||scope!==cloud.getConfig().scope||pasteMode!=='attendance'||!document.body.classList.contains('paste-open')||$('paste').value!==original)return;
+   if(state!==current||state.date!==date||NAMES!==roster||scope!==cloud.getConfig().scope||snapshot!==JSON.stringify(state.jobs))
+    return tell('当前排班或连接已变化，请重新获取');
+   if(fromDialog&&(!document.body.classList.contains('paste-open')||pasteMode!=='attendance'||$('paste').value!==original))return;
    if(data.text===null)return tell('尚未收到去向，请先在找人 App 发送');
-   if(typeof data.text!=='string'||!data.text.trim())throw Error('云端去向文字为空');
-   $('paste').value=data.text;
-   tell('已获取最新去向，确认后用于 '+date);
-  }catch(e){tell(e.message);}finally{button.disabled=false;button.textContent='☁️ 获取云端去向';}
- };
+   apply(data.text,data.date);
+  }catch(error){tell(error.message);}
+  finally{
+   button.disabled=false;button.textContent='☁️ 获取云端去向';
+   if(quick){quick.disabled=false;quick.textContent='获取云端去向';}
+  }
+ }
+ button.onclick=refreshPresence;
+ if(quick)quick.onclick=refreshPresence;
 })();
 
 // The fixed table stays intact. Daily rotation records are replayed from saved plans and acceptance.
 (function(){
  const weekdays=['周日','周一','周二','周三','周四','周五','周六'];
  const filter=$('filter');
- filter.add(new Option('待补班', 'makeup'));
+ const makeupOption=new Option('待补班', 'makeup');
+ filter.add(makeupOption);
  filter.add(new Option('未合格（重做）', 'pending-rework'));
  let balances=new Map();
  const fillButton=document.createElement('button');
@@ -1632,6 +1674,7 @@ function dutyPersonRework(job,name,rework=state.reworkNames){
  fillButton.title='只补空位，保留已安排人员';
  $('auto').after(fillButton);
  function makeupNames(day,id,saved){
+  if(day.fixedTemplate==='sequential')return new Set();
   return new Set([...(saved?.makeup||[]),...(day.rotation?.placements||[])
    .filter(item=>item.id===id&&item.kind==='makeup').map(item=>item.name)]);
  }
@@ -1649,7 +1692,13 @@ function dutyPersonRework(job,name,rework=state.reworkNames){
   const jobs=JOBS.filter(job=>!job.temporary&&!jobAutoBlocked(job.id));
   for(const [name,entry] of pending){
    if(occupied.has(name)||!personPresent(name))continue;
-   const eligible=jobs.filter(job=>(state.jobs[job.id]||[]).length<job.cap&&canEnter(name,job.id));
+   const eligible=jobs.filter(job=>{
+    if((state.jobs[job.id]||[]).length>=job.cap||!canEnter(name,job.id))return false;
+    if(state.fixedTemplate!=='sequential'||!job.room)return true;
+    const ctx=sequenceContext(job.room);
+    // Only a fresh, explicit failure on this assignment may repeat its room.
+    return !ctx.sourceNames.includes(name)||(entry.def.id===job.id&&entry.sourceDate===ctx.sourceDate);
+   });
    const job=eligible.find(job=>job.id===entry.def.id)||eligible.find(job=>!job.room)||eligible[0];
    if(!job)continue;
    (state.jobs[job.id]||=[]).push(name);
@@ -1671,6 +1720,8 @@ function dutyPersonRework(job,name,rework=state.reworkNames){
  }
  function calculate(){
   const result=new Map();
+  // Sequential rooms never borrow from the fixed-table absence ledger.
+  if(state.fixedTemplate==='sequential')return result;
   const account=name=>{if(!result.has(name))result.set(name,{owed:false,credit:0});return result.get(name);};
   const days={...state.days,[state.date]:state};
   for(const [date,day] of Object.entries(days).sort(([a],[b])=>a.localeCompare(b))){
@@ -1687,10 +1738,6 @@ function dutyPersonRework(job,name,rework=state.reworkNames){
     if(item.kind==='makeup')balance.owed=false;
     if(item.relieved)account(item.relieved).credit=Math.max(0,account(item.relieved).credit-1);
    }
-  }
-  if(state.fixedTemplate==='sequential'){
-   for(const value of result.values())value.owed=false;
-   for(const room of dormRooms())for(const n of sequenceContext(room.room).missing)account(n).owed=true;
   }
   return result;
  }
@@ -1716,6 +1763,8 @@ function dutyPersonRework(job,name,rework=state.reworkNames){
  };
  const update=render;
  render=function(){
+  makeupOption.hidden=state.fixedTemplate==='sequential';
+  if(makeupOption.hidden&&filter.value==='makeup')filter.value='all';
   balances=calculate();update();
   fillButton.disabled=!!state.layoutLocked||!!Object.keys(inspectionDraft).length||!!window.DutyCounts?.isBusy()||
    !NAMES.length||!JOBS.some(j=>!j.temporary&&!jobAutoBlocked(j.id)&&(state.jobs[j.id]||[]).length<j.cap);
@@ -1728,8 +1777,7 @@ function dutyPersonRework(job,name,rework=state.reworkNames){
    }
    if(state.fixedTemplate!=='sequential')continue;
    const ctx=sequenceContext(job.room),note=document.createElement('p');note.className='muted sequence-note';
-   const missing=[...ctx.missing];
-   note.textContent=(ctx.sourceDate?'接续 '+ctx.sourceDate+'：'+ctx.sourceNames.join('、'):'无此前安排，从固定表起排')+(missing.length?' · 缺勤待补：'+missing.join('、'):'');
+   note.textContent=(ctx.sourceDate?'接续 '+ctx.sourceDate+'：'+ctx.sourceNames.join('、'):'无此前安排，从固定表起排')+' · 请假跳过，返校不插队';
    card.append(note);
   }
   for(const control of document.querySelectorAll('.completed-student-unit .student-review-select')){
@@ -1773,18 +1821,6 @@ function dutyPersonRework(job,name,rework=state.reworkNames){
   const def=[...(day.workspaceDefs||[]),...(day.importedJobs||[]),...(day.carriedDefs||[])].find(j=>j.id===id);
   return day.jobKinds?.[id]==='rework'||def?.completionKind==='rework'||day.reworkNames?.[name]===id||day.inspections?.[id]?.rework?.includes(name);
  }
- function ordinaryNames(day,date,id,actual,makeup){
-  return actual.filter(n=>!makeup.has(n)&&!sequenceRework(day,id,n)&&
-   (!day.absent?.includes(n)||acceptedDorm(day,date,id,n)));
- }
- function acceptedDorm(day,date,id,name){
-  const result=day.inspections?.[id]?.people?.[name];
-  if(result)return result==='pass';
-  if(day.done?.includes(name))return true;
-  const key=JSON.stringify(['宿舍值日',id.slice(5),false]);
-  const rows=window.DutyCounts?.hasCurrent()?state.cloudCounts?.ledger?.days?.[date]||[]:[];
-  return rows.some(row=>row.key===key&&row.entries.some(entry=>entry.name===name&&entry.kind==='dorm'));
- }
  function canOweOn(name,date){
   return !state.paused.includes(name)&&date>(state.dormMakeupReset?.[name]||'');
  }
@@ -1794,82 +1830,41 @@ function dutyPersonRework(job,name,rework=state.reworkNames){
  function archivedAbsence(day,date,name){
   return day.confirmedPresenceDate===undefined?canOweOn(name,date):confirmedAbsence(day,date,name);
  }
- function currentSkips(prior){
-  return new Set((prior?.skipped||[]).filter(name=>confirmedAbsence(state,state.date,name)));
- }
+ // Only the most recent nonempty room roster is the anchor. Acceptance, legacy
+ // makeup markers and old scan positions must not change the next turn.
  function sequenceContext(room){
-  const id='dorm:'+room,order=sequenceOrder(room),missing=new Set();
-  let next=0,sourceDate='',sourceNames=[],previousAccepted=new Set();
-  for(const [date,day] of Object.entries(state.days||{}).sort(([a],[b])=>a.localeCompare(b))){
-   if(date>=state.date)continue;
-   const actual=day.jobs?.[id]||[];
-   const saved=day.rotation?.sequenceRooms?.[room];
-   for(const n of saved?.skipped||[])if(archivedAbsence(day,date,n)&&order.includes(n))missing.add(n);
-   if(!actual.length)continue;
-   const makeup=makeupNames(day,id,saved);
-   const ordinary=ordinaryNames(day,date,id,actual,makeup).filter(n=>order.includes(n));
-   // Recover the ordinary tail from actual people, including old records with a scan cursor.
-   const last=ordinary.at(-1);
-   if(last)next=(order.indexOf(last)+1)%order.length;
-   for(const n of actual){
-    if(!order.includes(n)||sequenceRework(day,id,n))continue;
-    if(acceptedDorm(day,date,id,n))missing.delete(n);
-    else if(confirmedAbsence(day,date,n))missing.add(n);
-   }
-   previousAccepted=new Set(ordinary.filter(n=>acceptedDorm(day,date,id,n)));
-   sourceDate=date;sourceNames=[...actual];
-  }
-  const current=state.rotation?.sequenceRooms?.[room];
-  for(const n of currentSkips(current))if(order.includes(n))missing.add(n);
-  for(const n of state.jobs[id]||[]){
-   if(!order.includes(n)||sequenceRework(state,id,n))continue;
-   if(acceptedDorm(state,state.date,id,n))missing.delete(n);
-   else if(confirmedAbsence(state,state.date,n))missing.add(n);
-  }
-  if(!sourceDate){
-   const first=(fixedRoomNames(room)||[]).find(n=>order.includes(n));
-   if(first)next=order.indexOf(first);
-  }
-  return {order,missing,next,previousAccepted,sourceDate,sourceNames};
+  const id='dorm:'+room,order=sequenceOrder(room);
+  const sourceDate=Object.keys(state.days||{}).filter(date=>date<state.date&&state.days[date].jobs?.[id]?.length).sort().at(-1);
+  const sourceNames=state.days?.[sourceDate]?.jobs?.[id]||[];
+  const last=sourceNames.filter(n=>order.includes(n)).at(-1);
+  const first=last?null:(fixedRoomNames(room)||[]).find(n=>order.includes(n));
+  const next=last?(order.indexOf(last)+1)%order.length:Math.max(0,order.indexOf(first));
+  return {order,next,sourceDate,sourceNames};
  }
- function sequenceSlots(job,roster,blocked,rotation,fillOnly){
-  const ctx=sequenceContext(job.room),{order,missing}=ctx,current=roster[job.id];
-  const prior=state.rotation?.sequenceRooms?.[job.room];
-  const makeup=makeupNames(state,job.id,prior),skipped=currentSkips(prior);
-  const start=sequenceStart(job,ctx,current,makeup);
-  function fill(name,isMakeup){
-   if(current.includes(name)||!personPresent(name)||state.done.includes(name)||!canEnter(name,job.id))return false;
+ function roomOrder(job,names){
+  const {order,next,sourceNames}=sequenceContext(job.room);
+  // A rework seat reserved today consumes capacity, not a regular turn.
+  const last=names.filter(n=>order.includes(n)&&!sequenceRework(state,job.id,n)).at(-1);
+  const start=last?(order.indexOf(last)+1)%order.length:next;
+  return [...order.slice(start),...order.slice(0,start)].filter(n=>!sourceNames.includes(n));
+ }
+ function sequenceSlots(job,roster,blocked,fillOnly){
+  const current=roster[job.id];
+  for(const name of roomOrder(job,current)){
+   if(current.length>=job.cap)break;
+   if(current.includes(name)||sequenceRework(state,job.id,name)||!personPresent(name)||!canEnter(name,job.id))continue;
    if(blocked.has(name)){
-    if(fillOnly)return false;
+    if(fillOnly)continue;
     const owners=JOBS.filter(j=>roster[j.id]?.includes(name));
     const source=owners.length===1?owners[0]:null;
-    if(!source||source.room||source.temporary||jobAutoBlocked(source.id)||heldRework(source.id).includes(name))return false;
-    roster[source.id]=roster[source.id].filter(n=>n!==name);blocked.delete(name);
+    if(!source||source.room||source.temporary||jobAutoBlocked(source.id)||heldRework(source.id).includes(name))continue;
+    roster[source.id]=roster[source.id].filter(n=>n!==name);
    }
    current.push(name);blocked.add(name);
-   if(isMakeup){
-    makeup.add(name);rotation.placements.push({id:job.id,name,kind:'makeup'});
-   }
-   return true;
   }
-  for(const name of missing){if(current.length>=job.cap)break;fill(name,true);}
-  for(let offset=0;offset<order.length&&current.length<job.cap;offset++){
-   const name=order[(start+offset)%order.length];
-   if(current.includes(name)||sequenceRework(state,job.id,name)||ctx.previousAccepted.has(name))continue;
-   if(state.absent.includes(name)){
-    if(confirmedAbsence(state,state.date,name)){missing.add(name);skipped.add(name);}
-    continue;
-   }
-   if(!missing.has(name))fill(name,false);
-  }
-  (rotation.sequenceRooms||={})[job.room]={version:3,skipped:[...skipped],makeup:current.filter(n=>makeup.has(n))};
- }
- function sequenceStart(job,ctx,names,makeup){
-  const last=ordinaryNames(state,state.date,job.id,names,makeup).filter(n=>ctx.order.includes(n)).at(-1);
-  return last?(ctx.order.indexOf(last)+1)%ctx.order.length:ctx.next;
  }
  function availableSlots(job,roster,blocked,rotation,fillOnly){
-  if(state.fixedTemplate==='sequential')return sequenceSlots(job,roster,blocked,rotation,fillOnly);
+  if(state.fixedTemplate==='sequential')return sequenceSlots(job,roster,blocked,fillOnly);
   const current=roster[job.id],room=dormRooms().find(r=>r.room===job.room);
   if(!room)return;
   const base=fixedRoomNames(job.room);
@@ -1923,7 +1918,7 @@ function dutyPersonRework(job,name,rework=state.reworkNames){
   if(state.layoutLocked)return tell('请先点「重新调整」解锁排版');
   if(Object.keys(inspectionDraft).length)return tell('请先保存或取消验收');
   if(!NAMES.length)return tell('先导入学生名单');
-  if(state.presenceDate!==state.date&&!confirm('尚未确认这一天的去向。按当前名单补位？'))return;
+  if(!state.presenceDate&&!confirm('尚未确认这一天的去向。按当前名单补位？'))return;
   refreshJobs();balances=calculate();
   if(state.fixedTemplate!=='sequential'&&state.fixedDorm&&!fixedDormDay()&&JOBS.some(j=>j.room&&!jobAutoBlocked(j.id)&&(state.jobs[j.id]||[]).length<j.cap))return tell('固定宿舍表没有当天安排，请选择实际执行的星期表');
   const jobs=JOBS.filter(j=>!j.temporary&&!jobAutoBlocked(j.id));
@@ -1931,20 +1926,13 @@ function dutyPersonRework(job,name,rework=state.reworkNames){
   const before=JSON.stringify(state),previous=JSON.parse(before);
   if(!fillOnly&&state.fixedTemplate==='sequential')for(const job of JOBS.filter(j=>j.room&&!jobAutoBlocked(j.id))){
    const held=new Set(heldRework(job.id));
-   state.rotation||={missed:[],placements:[]};state.rotation.sequenceRooms||={};
-   const prior=state.rotation.sequenceRooms[job.room];
-   const skipped=currentSkips(prior);
-   for(const n of state.jobs[job.id]||[]){
-    if(!held.has(n)&&confirmedAbsence(state,state.date,n)&&!sequenceRework(state,job.id,n))skipped.add(n);
-   }
-   state.rotation.sequenceRooms[job.room]={...prior,skipped:[...skipped]};
    state.jobs[job.id]=(state.jobs[job.id]||[]).filter(n=>held.has(n));
   }
   applyDormCarryovers();refreshJobs();
   const roster=structuredClone(state.jobs),occupied=new Set(Object.values(roster).flat());
-  const rotation={missed:fillOnly?(state.rotation?.missed||[]).filter(n=>confirmedAbsence(state,state.date,n)):[],
+  const rotation=state.fixedTemplate==='sequential'?{missed:[],placements:[]}:{
+   missed:fillOnly?(state.rotation?.missed||[]).filter(n=>confirmedAbsence(state,state.date,n)):[],
    placements:(state.rotation?.placements||[]).filter(item=>roster[item.id]?.includes(item.name))};
-  if(state.rotation?.sequenceRooms)rotation.sequenceRooms=structuredClone(state.rotation.sequenceRooms);
   for(const job of jobs.filter(j=>j.room&&(!fillOnly||roster[j.id].length<j.cap))){
    availableSlots(job,roster,occupied,rotation,fillOnly);
   }
@@ -1982,16 +1970,13 @@ function dutyPersonRework(job,name,rework=state.reworkNames){
   const missed=jobs.filter(j=>roster[j.id].length<j.cap);
   tell(missed.length?'仍缺合适人选：'+missed.map(j=>j.label+' '+(j.cap-roster[j.id].length)+' 人').join('、'):'空位已补齐');
  }
- automatic=()=>allocate(false);
+ const checkedAllocate=fillOnly=>window.DutyIssues?.allocate?window.DutyIssues.allocate(()=>allocate(fillOnly)):allocate(fillOnly);
+ automatic=()=>checkedAllocate(false);
  $('auto').onclick=automatic;
- fillButton.onclick=()=>allocate(true);
+ fillButton.onclick=()=>checkedAllocate(true);
  window.DutyRotation={
   applyDormCarryovers,
-  roomOrder(job,names){
-   const ctx=sequenceContext(job.room),makeup=makeupNames(state,job.id,state.rotation?.sequenceRooms?.[job.room]);
-   const start=sequenceStart(job,ctx,names,makeup);
-   return [...ctx.order.slice(start),...ctx.order.slice(0,start)];
-  },
+  roomOrder,
   resetMakeup(names){
    if(!names.length)return;
    const resets=(state.dormMakeupReset||={});
@@ -2019,6 +2004,7 @@ function dutyPersonRework(job,name,rework=state.reworkNames){
  };
  render();
 })();
+
 
 /*
 MIT License
@@ -2313,6 +2299,7 @@ SOFTWARE.
  window.addEventListener('online',refreshStatus);
  lock(false);refreshStatus();
 })();
+
 </script>
 
 <script data-duty-mobile-actions="v2">
@@ -2420,9 +2407,11 @@ SOFTWARE.
  body .dc-counts>button{min-width:0;width:100%;margin:0;padding:8px 6px;font-size:13px;white-space:normal;overflow-wrap:anywhere;line-height:1.4}
  `;document.head.append(css);render();
 })();
+
 </script>
-<script data-duty-issues="v1">
-// One latest teacher-only list per issue type; the selected duty date is independent.
+
+<script data-duty-issues="v2">
+// One private record per occurrence. Stable identities survive reuploads and device switches.
 (function () {
   "use strict";
   const types = [
@@ -2442,8 +2431,174 @@ SOFTWARE.
   let cache;
   try { cache = JSON.parse(localStorage.getItem(key)); } catch {}
 
+  // The visible list can be cleared independently of assigned work and pending writes.
+  const ledgerKey = "duty-issue-ledger-v2";
+  let ledger, baseline, saving, allocating, serial = 0;
+  try { ledger = JSON.parse(localStorage.getItem(ledgerKey)); } catch {}
+  const active = () => cloud.ready() && ledger?.scope === scope() && ledger?.protocol === 2;
+  const visible = () => active() && cache?.scope === scope() && cache.protocol === 2;
+  const taskKey = j => JSON.stringify([j.area, j.room || j.label, !!j.temporary]);
+  const findItem = (name,s) => active() && ledger.items.find(i => i.name===name &&
+    i.kind===s.kind && (i.id===s.revision || i.legacy===s.revision));
+  const effective = i => ledger.dirty[i.id] || i;
+  function persist() {
+    localStorage.setItem(ledgerKey, JSON.stringify(ledger));
+  }
+  function install(data, connection) {
+    if (!cloud.ready() || scope() !== connection) throw Error("教师连接已改变，请重新获取");
+    if (data.protocol !== 2 || !Array.isArray(data.items) ||
+        data.items.some(i => !types.some(t=>t.kind===i.kind) || typeof i.name!=="string" ||
+         !/^[a-f0-9]{32}$/.test(i.id) || !/^[a-f0-9]{32}$/.test(i.version) ||
+         !["open","held","pass","redo"].includes(i.status))) throw Error("登记版本不匹配，请刷新后重试");
+    ledger = {protocol:2, scope:connection, items:data.items, dirty:active()?ledger.dirty:{}};
+    persist();
+  }
+  async function flush() {
+    if (saving) return saving;
+    if (!active() || !Object.keys(ledger.dirty).length) return;
+    saving = (async()=>{
+      const connection = scope();
+      while (active() && connection===scope() && Object.keys(ledger.dirty).length) {
+        const changes = Object.values(ledger.dirty).slice(0,300);
+        const data = await cloud.request({action:"issues-update",changes});
+        if (!active() || connection!==scope()) throw Error("连接已切换，请核对登记");
+        const versions = new Map(data.items.map(i=>[i.id,i.version]));
+        for (const change of changes) {
+          const next = ledger.dirty[change.id];
+          if (next === change) delete ledger.dirty[change.id];
+          else if (next) next.version = versions.get(change.id);
+        }
+        install(data,connection);
+      }
+    })().finally(()=>{saving=null;});
+    return saving;
+  }
+  async function refresh(force=false, valid=()=>true) {
+    const connection=scope();
+    if (!force && !active() && cache?.scope!==connection && !state.issuePlacements?.length) return;
+    try { if (saving || active() && Object.keys(ledger.dirty).length) await flush(); } catch(e) {
+      if (!force || e.status!==409) throw e;
+      // Explicit refresh resolves a conflict in favour of the teacher ledger.
+      if (!confirm("其他设备已修改登记。放弃本机冲突的登记状态，重新获取云端记录？岗位安排保留，请重新核对。")) throw e;
+      ledger.dirty={};
+    }
+    const ticket=++serial;
+    const data=await cloud.request({action:"issues-read",protocol:2});
+    if (!valid()) return;
+    if (connection!==scope() || ticket!==serial || saving) throw Error("登记已变化，请重新获取");
+    if (data.protocol===2) {
+      install(data,connection);
+      if (cache?.scope===connection && cache.protocol!==2) {
+        cache={scope:connection,protocol:2};localStorage.setItem(key,JSON.stringify(cache));
+      }
+    } else if (!force || active()) throw Error("登记服务需要更新");
+    return data;
+  }
+  function projection() {
+    const rows=new Map();
+    for (const p of state.issuePlacements||[]) {
+      const job=JOBS.find(j=>j.id===p.id);
+      if (!job || !state.jobs[p.id]?.includes(p.name)) continue;
+      const check=state.inspections?.[p.id];
+      const status=check?.names===JSON.stringify(state.jobs[p.id])
+        ? (check.people?check.people[p.name]:check.status) : null;
+      const done=p.temporary?state.tempDone?.[p.id]?.includes(p.name):state.done?.includes(p.name);
+      for (const source of p.sources) {
+        const row={name:p.name,source,workDate:state.date,task:taskKey(job),
+          status:done||status==="pass"?"pass":status==="redo"?"redo":"held"};
+        rows.set(JSON.stringify([p.name,source.kind,source.revision]),row);
+      }
+    }
+    return {date:state.date,rows};
+  }
+  function watch() {
+    const prev=baseline, next=baseline=projection();
+    if (!prev || prev.date!==next.date || !active()) return;
+    let changed=false;
+    for (const k of new Set([...prev.rows.keys(),...next.rows.keys()])) {
+      const before=prev.rows.get(k), now=next.rows.get(k);
+      if (before?.status===now?.status && before?.task===now?.task) continue;
+      const {name,source}=now||before, item=findItem(name,source);
+      if (!item) continue;
+      const live=effective(item);
+      if (live.workDate && live.workDate!==state.date && (live.status!=="redo" || !now || live.workDate>=state.date)) continue;
+      if (live.status==="pass" && before?.status!=="pass") continue;
+      if (live.status==="redo" && before?.status!=="redo" && live.workDate===state.date && now?.status==="held") continue;
+      ledger.dirty[item.id]={id:item.id,version:item.version,...(now?
+        {workDate:now.workDate,task:now.task,status:now.status}:{status:"open"})};
+      changed=true;
+    }
+    if (!changed) return;
+    serial++;
+    try { persist(); } catch { tell("本机存储空间不足，请保持页面打开并备份"); }
+    flush().catch(e=>tell("登记尚未同步，请重新获取核对。"+e.message));
+  }
+  async function beforePublish() {
+    if (!state.issuePlacements?.length && !active()) return;
+    await refresh();
+    for (const row of projection().rows.values()) {
+      const item=findItem(row.name,row.source);
+      if (!item) throw Error("找不到关联登记，请重新获取并核对");
+      const live=effective(item);
+      if (live.workDate!==row.workDate || live.task!==row.task || live.status==="open")
+        throw Error("该登记已在其他设备变更，请核对岗位后发布");
+    }
+  }
+  function allocate(run) {
+    if (!cloud.ready() || (!visible() && !state.issuePlacements?.length && !cache && !saving && !(active() && Object.keys(ledger.dirty).length)) || (!active() && (!cache || cache.scope!==scope() || cache.protocol===1) && !state.issuePlacements?.some(p=>p.sources.some(s=>s.item)))) return run();
+    if (allocating) return;
+    const before=JSON.stringify(state);
+    allocating=true;
+    return refresh().then(async()=>{
+      if (JSON.stringify(state)!==before) throw Error("本机安排已改变，请重新分配");
+      run();
+      await flush();
+    }).catch(e=>tell("请核对问题登记，暂勿发布。"+e.message)).finally(()=>{allocating=false;});
+  }
+  async function restorePlan(parsed,date) {
+    if (!Object.keys(parsed.reworkNames).length && !parsed.defs.some(j=>j.reworkPeople?.length)) return [];
+    await refresh(true);
+    const links=[];
+    for (const j of parsed.defs) for (const name of parsed.jobs[j.id]) {
+      if (parsed.reworkNames[name]!==j.id && !j.reworkPeople?.includes(name)) continue;
+      const matches=active()?ledger.items.filter(i=>i.name===name && i.workDate===date && i.task===taskKey(j)):[];
+      const old=(state.issuePlacements||[]).find(p=>p.name===name && JOBS.some(d=>d.id===p.id && taskKey(d)===taskKey(j)));
+      const sources=matches.length?matches.map(i=>({kind:i.kind,revision:i.id,item:true})):!active()?old?.sources:null;
+      if (!sources?.length) continue;
+      links.push({id:j.id,name,temporary:!!j.temporary,sources});
+      (parsed.reworkReasons[j.id]||={})[name] ||= state.reworkReasons?.[old?.id]?.[name] ||
+        matches.map(i=>types.find(t=>t.kind===i.kind).reason).join(" · ");
+    }
+    return links;
+  }
+  function exportCache() {
+    return {cache,ledger};
+  }
+  function restoreCache(saved) {
+    baseline=null;
+    if (!saved) return;
+    if (saving || (active() && Object.keys(ledger.dirty).length)) throw Error("请先完成登记同步再恢复备份");
+    if (saved.ledger && (!Array.isArray(saved.ledger.items) || !saved.ledger.dirty)) throw Error("登记备份格式错误");
+    ledger=saved.ledger||null;cache=saved.cache||null;
+    persist();
+    if (cache) localStorage.setItem(key,JSON.stringify(cache)); else localStorage.removeItem(key);
+  }
+
   function lists() {
     return cloud.ready() && cache?.scope === scope() ? cache.lists : {};
+  }
+
+  function summary() {
+    if (visible()) {
+      const counts={open:0,redo:0,held:0,pass:0};
+      for (const i of ledger.items) counts[effective(i).status]++;
+      return "待补位 " + (counts.open+counts.redo) + " 条（含重做 " + counts.redo + " 条） · 已排待验收 " +
+        counts.held + " 条 · 已合格 " + counts.pass + " 条。每次只核销一条。清空仅移除本机候选名单。";
+    }
+    const {pending, frozen, passed} = pool();
+    if (!pending.size && !frozen.size && !passed.size) return "本机暂无可用的问题登记名单。";
+    return "待补位 " + pending.size + " 人 · 已排待验收 " + frozen.size +
+      " 人 · 已合格 " + passed.size + " 人。清空仅移除本机名单，保留已排岗位和云端登记。";
   }
 
   const previousVisible = visibleNames;
@@ -2451,8 +2606,8 @@ SOFTWARE.
     const names = previousVisible();
     const type = types.find(type => filter.value === filterValue(type.kind));
     if (!type) return names;
-    const members = new Set(lists()?.[type.kind]?.names || []);
-    return names.filter(name => members.has(name));
+    const pending = pendingSources();
+    return names.filter(name => pending.get(name)?.some(source => source.kind === type.kind));
   };
 
   const archive = archiveDay;
@@ -2470,49 +2625,98 @@ SOFTWARE.
   const previousRender = render;
   render = function () {
     if (state.issuePlacements?.length) {
+      // A manual move must take the original ticket with it, even when another
+      // occurrence is waiting for the same student.
+      for (const p of state.issuePlacements) {
+        if (p.temporary || state.jobs[p.id]?.includes(p.name)) continue;
+        const target=JOBS.find(j=>!j.temporary && state.jobs[j.id]?.includes(p.name));
+        if (!target || !p.sources?.length) continue;
+        state.issuePlacements=state.issuePlacements.filter(q=>q===p||q.name!==p.name||q.id!==target.id);
+        const old=p.id;
+        p.id=target.id;
+        (state.reworkNames||={})[p.name]=target.id;
+        const reason=state.reworkReasons?.[old]?.[p.name];
+        if (reason) (state.reworkReasons[target.id]||={})[p.name]=reason;
+      }
       state.issuePlacements = state.issuePlacements.filter(({id, name}) => state.jobs[id]?.includes(name));
     }
     previousRender();
+    if (state.issuePlacements?.length) {
+      state.issuePlacements=state.issuePlacements.filter(p=>dutyPersonRework(JOBS.find(j=>j.id===p.id),p.name));
+    }
+    watch();
   };
 
   function sourceKey(name, {kind, revision}) {
-    return JSON.stringify([kind, revision, name]);
+    return JSON.stringify([kind, findItem(name,{kind,revision})?.id || revision, name]);
   }
 
-  function completedSources() {
-    const completed = new Set();
-    for (const [date, day] of Object.entries(state.days || {})) {
-      if (date >= state.date) continue;
-      for (const placement of day.issuePlacements || []) {
-        const {id, name, sources, temporary} = placement;
-        const passed = temporary ? day.tempDone?.[id]?.includes(name) :
-          day.done?.includes(name) && day.reworkNames?.[name] === id;
-        if (!passed) continue;
-        for (const source of sources) completed.add(sourceKey(name, source));
+  // Rebuild from real placements, including drafts on later dates. The live
+  // day supersedes its archive so removing a draft releases it immediately.
+  function historyBySource() {
+    const latest = new Map();
+    const days = {...state.days, [state.date]:state};
+    for (const [date, day] of Object.entries(days)) {
+      for (const {id, name, sources, temporary} of day.issuePlacements || []) {
+        const names = day.jobs?.[id] || [];
+        if (!names.includes(name)) continue;
+        const inspection = day.inspections?.[id];
+        const saved = inspection?.names === JSON.stringify(names)
+          ? (inspection.people ? inspection.people[name] : inspection.status) : null;
+        const passed = temporary ? day.tempDone?.[id]?.includes(name) : day.done?.includes(name);
+        const result = passed || saved === "pass" ? "pass" : saved === "redo" ? "redo" : "pending";
+        for (const source of sources) {
+          const key = sourceKey(name, source), previous = latest.get(key);
+          if (previous?.result === "pass" || (result !== "pass" && previous?.date > date)) continue;
+          latest.set(key, {date, id, result});
+        }
       }
     }
-    return completed;
+    return (name, source) => {
+      const last=latest.get(sourceKey(name,source)), item=findItem(name,source);
+      if (!item) return last;
+      const row=effective(item);
+      if (row.status==="open") return;
+      return {date:row.workDate,id:last?.date===row.workDate?last.id:null,result:row.status==="held"?"pending":row.status};
+    };
   }
 
-  function pendingSources() {
-    const completed = completedSources();
-    const pending = new Map();
+  function pool() {
+    const latest = historyBySource(), pending = new Map(), frozen = new Set(), passed = new Set();
+    if (active()) {
+      if (visible()) for (const item of [...ledger.items].sort((a,b)=>a.date.localeCompare(b.date))) {
+        const live=effective(item);
+        if (live.status==="pass") { passed.add(item.id); continue; }
+        if (live.status==="held" || live.status==="redo" && live.workDate>=state.date) { frozen.add(item.id); continue; }
+        if (!pending.has(item.name)) pending.set(item.name,[]);
+        pending.get(item.name).push({...types.find(t=>t.kind===item.kind),revision:item.id,item:true});
+      }
+      return {pending,frozen,passed};
+    }
     const current = lists();
     for (const type of types) {
       const list = current?.[type.kind];
       if (!list?.revision) continue;
       const source = {...type, revision:list.revision};
       for (const name of list.names) {
-        if (completed.has(sourceKey(name, source))) continue;
+        const prior = latest(name, source);
+        if (prior?.result === "pass") { passed.add(name); continue; }
+        if (prior && prior.result !== "redo") { frozen.add(name); continue; }
         if (!pending.has(name)) pending.set(name, []);
         pending.get(name).push(source);
       }
     }
-    return pending;
+    return {pending, frozen, passed};
   }
+
+  function pendingSources() { return pool().pending; }
 
   function mark(job, name, sources, originalReason) {
     if (!sources?.length) return;
+    if (active()) {
+      if (state.issuePlacements?.some(p=>p.id===job.id && p.name===name)) return;
+      sources=sources.slice(0,1);
+    }
     if (job.temporary) {
       for (const def of new Set([job, tempDefinition(job.id)].filter(Boolean))) {
         def.reworkPeople = [...new Set([...(def.reworkPeople || []), name])];
@@ -2525,7 +2729,7 @@ SOFTWARE.
       source.reason || types.find(type => type.kind === source.kind)?.reason).filter(Boolean).join(" · ");
     const placements = (state.issuePlacements ||= []);
     const previous = placements.find(entry => entry.id === job.id && entry.name === name);
-    const additions = sources.map(({kind, revision}) => ({kind, revision}));
+    const additions = sources.map(({kind, revision}) => ({kind, revision,...(active()?{item:true}:{})}));
     if (previous) {
       previous.sources.push(...additions.filter(source => !previous.sources.some(old =>
         old.kind === source.kind && old.revision === source.revision)));
@@ -2537,7 +2741,7 @@ SOFTWARE.
   function carryForward(job, name, entry) {
     const day = state.days?.[entry.sourceDate];
     const origin = day?.issuePlacements?.find(placement => placement.id === entry.def.id && placement.name === name);
-    if (origin) mark(job, name, origin.sources, day.reworkReasons?.[origin.id]?.[name]);
+    if (origin) mark(job, name, entry.retrySources || origin.sources, day.reworkReasons?.[origin.id]?.[name]);
   }
 
   function markManual(id, names) {
@@ -2560,17 +2764,18 @@ SOFTWARE.
       for (const job of targets) {
         const open = job.cap - roster[job.id].length;
         if (open <= 0) continue;
-        const ordered = issueNames.filter(name => !occupied.has(name) && canEnter(name, job.id) && accepts(job, pending.get(name)));
+        let ordered = issueNames.filter(name => !occupied.has(name) && canEnter(name, job.id) && accepts(job, pending.get(name)));
         if (job.room && state.fixedTemplate === "sequential") {
           const rank = new Map(window.DutyRotation.roomOrder(job, roster[job.id]).map((name, index) => [name, index]));
-          ordered.sort((a, b) => rank.get(a) - rank.get(b));
+          ordered = ordered.filter(name => rank.has(name)).sort((a, b) => rank.get(a) - rank.get(b));
         } else {
           ordered.sort((a, b) => compareScore(scoreFor(a, job, state.date), scoreFor(b, job, state.date)));
         }
         for (const name of ordered.slice(0, open)) {
           roster[job.id].push(name);
           occupied.add(name);
-          placed.push({job, name, sources:pending.get(name)});
+          const sources=pending.get(name);
+          placed.push({job,name,sources:active()?sources.filter(source=>accepts(job,[source])).slice(0,1):sources});
         }
       }
     }
@@ -2586,9 +2791,33 @@ SOFTWARE.
 
   function bindFetch(dialog, status) {
     const button = $("getIssuePeople");
+    const clear = $("clearIssuePeople");
     const input = $("bulkPeopleText");
     let generation = 0;
-    dialog.addEventListener("close", () => generation++);
+    function cancelFetch() {
+      generation++;
+      button.disabled = false;
+    }
+    dialog.addEventListener("close", cancelFetch);
+    clear.onclick = () => {
+      // A slow read must not repopulate the list after the user clears it.
+      cancelFetch();
+      if (cache?.scope && scope() && cache.scope !== scope()) {
+        status.textContent = "当前连接没有已获取的名单，其他连接的名单已保留。";
+        return;
+      }
+      cache = null;
+      let removed = true;
+      try { localStorage.removeItem(key); } catch { removed = false; }
+      if (types.some(type => filter.value === filterValue(type.kind))) {
+        filter.value = "ready";
+        selected.clear();
+        render();
+      }
+      status.textContent = removed
+        ? "已清空本机三类问题登记。已排岗位、验收和云端登记均保留，可重新获取。"
+        : "本页已清空，但浏览器未能删除本机缓存，刷新后名单可能恢复。";
+    };
     button.onclick = async () => {
       if (!cloud.ready()) {
         status.textContent = "请先在云同步设置中导入教师管理连接文件。";
@@ -2596,13 +2825,15 @@ SOFTWARE.
       }
       input.blur();
       const requestScope = scope();
-      const opened = generation, pasted = input.value;
+      const opened = ++generation, pasted = input.value;
       button.disabled = true;
       status.textContent = "正在获取问题登记名单…";
       try {
-        const data = await cloud.request({action:"issues-read"});
+        const data = await refresh(true,()=>opened===generation);
+        if (opened !== generation) return;
         if (!cloud.ready() || scope() !== requestScope) throw Error("连接已变化，请重新获取");
         const entries = types.map(({kind}) => {
+          if (data.protocol===2) return [kind,{names:data.items.filter(i=>i.kind===kind).map(i=>i.name)}];
           const value = data.lists?.[kind];
           if (!Array.isArray(value?.names) || !value.names.every(name => typeof name === "string") ||
               (value.revision !== null && !/^[a-f0-9]{32}$/.test(value.revision))) {
@@ -2610,9 +2841,9 @@ SOFTWARE.
           }
           return [kind, value];
         });
-        cache = {scope:requestScope, lists:Object.fromEntries(entries)};
+        cache = data.protocol===2?{scope:requestScope,protocol:2}:{scope:requestScope,protocol:1,lists:Object.fromEntries(entries)};
         try { localStorage.setItem(key, JSON.stringify(cache)); } catch {}
-        if (!dialog.open || generation !== opened) return;
+        if (!dialog.open) return;
         if (input.value !== pasted) {
           status.textContent = "已获取问题登记名单，可在筛选栏查看。";
           return;
@@ -2626,22 +2857,27 @@ SOFTWARE.
         $("search").value = "";
         $("genderFilter").value = $("dormFilter").value = "";
         selected.clear();
-        const counts = types.map(type => cache.lists[type.kind].names.filter(name => NAMES.includes(name)).length);
+        const pending = pendingSources();
+        const counts = types.map(type => NAMES.filter(name => pending.get(name)?.some(s => s.kind === type.kind)).length);
         const active = types.find((type, index) => counts[index]) || types[0];
         filter.value = filterValue(active.kind);
         render();
         const unknown = new Set(entries.flatMap(([, value]) => value.names.filter(name => !NAMES.includes(name))));
-        tell(types.map((type, index) => type.label + " " + counts[index] + " 人").join(" · ") +
+        tell(types.map((type, index) => type.label + "待补 " + counts[index] + " 人").join(" · ") +
           (unknown.size ? " · " + unknown.size + " 人不在本机名册" : ""));
       } catch (error) {
+        if (opened !== generation) return;
         status.textContent = error.name === "AbortError" ? "获取超时，请重试" : error.message;
-      } finally { button.disabled = false; }
+      } finally { if (opened === generation) button.disabled = false; }
     };
   }
 
-  window.DutyIssues = {bindFetch, carryForward, markManual, mark, reserve};
+  baseline=projection();
+  window.DutyIssues = {flush,refresh,allocate,beforePublish,exportCache,restoreCache,restorePlan,resetBaseline:()=>{baseline=null;},bindFetch, summary, historyBySource, carryForward, markManual, mark, reserve};
 })();
+
 </script>
+
 <script data-duty-bulk-people="v1">
 // Match pasted text against the roster and expose the matches in the normal assignment pool.
 (function () {
@@ -2679,6 +2915,7 @@ SOFTWARE.
     <p id="bulkPeopleStatus" class="muted" role="status"></p>
     <div class="labor-dialog-footer bulk-people-footer">
       <button id="getIssuePeople" type="button">☁️ 获取问题登记人员</button>
+      <button id="clearIssuePeople" type="button" title="清空本机三类登记名单，保留已排岗位和云端登记">清空问题登记</button>
       <button id="applyBulkPeople" class="primary" type="button">确认筛选</button>
     </div>`;
   document.body.append(dialog);
@@ -2690,8 +2927,11 @@ SOFTWARE.
   style.textContent = `
     #bulkPeopleDialog .bulk-people-footer { display:flex; flex-wrap:nowrap; justify-content:flex-end; align-items:stretch; gap:8px; }
     #bulkPeopleDialog .bulk-people-footer button { margin:0; min-height:40px; white-space:nowrap; }
+    #bulkPeopleDialog #clearIssuePeople { color:#9b392c; background:#fff; border:1px solid #dfc8c1; }
+    #bulkPeopleDialog #clearIssuePeople:hover { background:#fff5f2; }
     @media(max-width:700px) {
-      #bulkPeopleDialog .bulk-people-footer { display:grid; grid-template-columns:minmax(0,1.6fr) minmax(0,1fr); }
+      #bulkPeopleDialog .bulk-people-footer { display:grid; grid-template-columns:minmax(0,1.45fr) minmax(0,1fr); }
+      #bulkPeopleDialog #applyBulkPeople { grid-column:1 / -1; }
       #bulkPeopleDialog .bulk-people-footer button { min-width:0; width:100%; min-height:44px; padding-inline:3px; font-size:13px; }
     }`;
   document.head.append(style);
@@ -2701,7 +2941,7 @@ SOFTWARE.
   open.onclick = () => {
     open.closest("dialog")?.close();
     input.value = "";
-    status.textContent = "";
+    status.textContent = window.DutyIssues.summary();
     dialog.showModal();
   };
 
@@ -2737,5 +2977,6 @@ SOFTWARE.
     tell(`已筛出 ${matches.size} 人，可在分配栏选人`);
   };
 })();
+
 </script>
 </html>
