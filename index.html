@@ -101,7 +101,7 @@ const TASKS = [
 ];
 const DORM_TASKS = {
   daily:["扫地和上午2次倒垃圾","拖地和下午2次倒垃圾"],
-  deep:["扫地和蜘蛛网、上午2次倒垃圾","拖地和冲厕所","清洁区、下午2次倒垃圾"],
+  deep:["扫地和蜘蛛网、上午2次倒垃圾","拖地和冲厕所","物品摆放、洗漱台物品架刷洗擦拭、清洁区、下午2次倒垃圾"],
 };
 
 const DEFAULT_STUDENTS=[];
@@ -665,8 +665,9 @@ $('savePause').onclick=()=>{
  dormRoles=function(room){
   const defaults=state.workspaceRoles?.[room]||originalRoles(room);
   const edited=state.dormTaskOverrides?.[state.deep?'deep':'daily']?.[room];
-  if(!Array.isArray(edited))return [...defaults];
-  return Array.from({length:Math.max(defaults.length,edited.length)},(_,index)=>edited[index]||defaults[index]);
+  const standard=defaults.map((role,i)=>i===2&&role==='清洁区、下午2次倒垃圾'?DORM_TASKS.deep[2]:role);
+  if(!Array.isArray(edited))return standard;
+  return Array.from({length:Math.max(defaults.length,edited.length)},(_,index)=>edited[index]||standard[index]);
  };
  fixedRoomNames=function(room){return state.workspaceFixed&&Object.hasOwn(state.workspaceFixed,room)?state.workspaceFixed[room]:originalFixed(room);};
  function pin(){
