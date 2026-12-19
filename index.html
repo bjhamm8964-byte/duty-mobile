@@ -2572,7 +2572,7 @@ SOFTWARE.
  const mobileQuick=document.getElementById('mobileQuick');
  if(mobileQuick){openButton.textContent='📢 通知';mobileQuick.style.flexWrap='wrap';mobileQuick.append(openButton);}
  else (document.querySelector('.header-actions')||document.body).append(openButton);
- const dialog=document.createElement('dialog');dialog.id='urgent-dialog';dialog.innerHTML='<button id="urgent-close" aria-label="关闭紧急公告设置">×</button><h2>📢 紧急公告</h2><label><input type="checkbox" id="urgent-enabled"> 开启教室通知栏</label><p>每行一条，最多10条，每条150字。教室展示页在前台且网络正常时，发布或关闭后约30秒内生效。</p><textarea id="urgent-text" placeholder="例如：卫生区检查完成后，请将工具放回原位。"></textarea><div id="urgent-message" role="status"></div><div class="urgent-actions"><button id="urgent-read">获取最新通知</button><button id="urgent-save">发布／保存开关</button><button id="urgent-stop">关闭并恢复新闻</button></div>';document.body.append(dialog);
+ const dialog=document.createElement('dialog');dialog.id='urgent-dialog';dialog.innerHTML='<button id="urgent-close" aria-label="关闭紧急公告设置">×</button><h2>📢 紧急公告</h2><div id="urgent-state-pill" style="display:inline-block;margin-bottom:8px;padding:3px 10px;border-radius:999px;font-size:13px;font-weight:700;background:#eef2ef;color:#52665c">状态读取中…</div><p>每行一条，最多10条，每条150字。点击「发布并开启通知」直接推送并亮起红底滚动条；点击「关闭通知并恢复新闻」立即撤下通知。</p><textarea id="urgent-text" placeholder="例如：卫生区检查完成后，请将工具放回原位。"></textarea><div id="urgent-message" role="status"></div><div class="urgent-actions"><button id="urgent-read">刷新状态</button><button id="urgent-save">📢 发布并开启通知</button><button id="urgent-stop">⏹ 关闭通知并恢复新闻</button></div>';document.body.append(dialog);
  const el=id=>document.getElementById(id);let revision=null,loaded=false,busy=false,generation=0,serverItems=[];
  const badgeButtons=new Map();
  let noticeEnabled=null,statusUncertain=false,pendingRead=null,lastReadAt=-Infinity;
@@ -2585,11 +2585,17 @@ SOFTWARE.
    button.title=status;
    button.setAttribute('aria-label',status?`${label}，${status}`:label);
   }
+  const pill=el('urgent-state-pill');
+  if(pill){
+   if(noticeEnabled===true){pill.textContent='🔴 当前状态：教室紧急通知已开启';pill.style.background='#fee2e2';pill.style.color='#991b1b';}
+   else if(noticeEnabled===false){pill.textContent='⚪ 当前状态：已关闭（正常显示新闻）';pill.style.background='#eef2ef';pill.style.color='#4b6156';}
+   else{pill.textContent='⏳ 当前状态：待同步';pill.style.background='#f3f4f6';pill.style.color='#59616d';}
+  }
  }
  function attachBadge(button,label){badgeButtons.set(button,label);paintBadges();}
  attachBadge(openButton,mobileQuick?'通知':'紧急公告');
  window.DutyEmergencyStatus={attachBadge};
- function lock(value){busy=value;el('urgent-read').disabled=value;el('urgent-save').disabled=value||!loaded;el('urgent-stop').disabled=value||!loaded;el('urgent-text').disabled=value;el('urgent-enabled').disabled=value;}
+ function lock(value){busy=value;el('urgent-read').disabled=value;el('urgent-save').disabled=value||!loaded;el('urgent-stop').disabled=value||!loaded;el('urgent-text').disabled=value;}
  function requireCloud(){if(!cloud.ready())throw Error('请先在值日云同步设置中连接教师凭证');}
  function showConfirmedNotice(notice){noticeEnabled=notice.enabled;statusUncertain=false;paintBadges();}
  async function fetchNotice(){
@@ -2613,7 +2619,6 @@ SOFTWARE.
  function fillForm(result){
   revision=result.revision;serverItems=result.notice.items;
   el('urgent-text').value=serverItems.join('\n');
-  el('urgent-enabled').checked=result.notice.enabled;
  }
  async function read(){
   if(busy)return;
@@ -2632,7 +2637,7 @@ SOFTWARE.
   if(busy||!loaded)return;
   const ticket=generation;
   let notice;
-  try{notice=clean({enabled:stop?false:el('urgent-enabled').checked,items:stop?serverItems:el('urgent-text').value.split(/\r?\n/).map(t=>t.trim()).filter(Boolean)});}
+  try{notice=clean({enabled:!stop,items:stop?serverItems:el('urgent-text').value.split(/\r?\n/).map(t=>t.trim()).filter(Boolean)});}
   catch(error){el('urgent-message').textContent=error.message;return;}
   lock(true);
   // A background read started before this write cannot replace the write confirmation.
@@ -2740,7 +2745,7 @@ SOFTWARE.
 
  const dialog=document.createElement('dialog');
  dialog.id='cr-dialog';
- dialog.innerHTML='<button id="cr-close" type="button" aria-label="关闭教室端状态">×</button><h2>🖥️ 教室端状态与防乱关监控</h2><div class="cr-legend"><span>🟢 已亮屏送达</span><span>🔵 在线待命</span><span>🟡 同步中/断网恢复</span><span>🔴 异常关窗/强杀/失联</span></div><div id="cr-msg" role="status"></div><div class="cr-meta" id="cr-meta"></div><div class="cr-actions"><button id="cr-refresh" type="button">↻ 刷新状态</button><button id="cr-ack" type="button" class="primary">✓ 全部标为已读</button></div><ul class="cr-list" id="cr-list"></ul>';
+ dialog.innerHTML='<button id="cr-close" type="button" aria-label="关闭教室端状态">×</button><h2>🖥️ 教室端状态与防乱关监控</h2><div class="cr-legend"><span>🟢 已亮屏送达</span><span>🔵 在线待命</span><span>🟡 同步中/断网恢复</span><span>🔴 异常关窗/强杀/失联</span></div><div id="cr-msg" role="status"></div><div class="cr-meta" id="cr-meta"></div><div class="cr-actions"><button id="cr-refresh" type="button">↻ 刷新状态</button><button id="cr-close-notice" type="button">⏹ 远程关闭公告窗</button><button id="cr-ack" type="button" class="primary">✓ 全部标为已读</button></div><ul class="cr-list" id="cr-list"></ul>';
  document.body.append(dialog);
 
  const el=id=>document.getElementById(id);
@@ -2934,9 +2939,23 @@ SOFTWARE.
   timer=setInterval(()=>{if(!document.hidden&&cloud.ready())fetchStatus(false);},POLL_MS);
  }
 
+ async function remoteCloseNotice(){
+  if(!cloud.ready()||busy)return;
+  busy=true;el('cr-close-notice').disabled=true;el('cr-msg').textContent='正在发送远程关闭教室公告窗指令…';
+  try{
+   await cloud.request({action:'classroom-window-cmd',target:'notice',command:'close'});
+   el('cr-msg').textContent='已下发关闭指令：教室公告板窗口将在约 30 秒内关闭，露出后方值日页。';
+   setTimeout(()=>fetchStatus(false),12000);
+   setTimeout(()=>fetchStatus(false),32000);
+  }catch(err){
+   el('cr-msg').textContent=err.status===400?'服务端尚未升级远程关闭指令接口。':('下发关闭指令失败：'+err.message);
+  }finally{busy=false;el('cr-close-notice').disabled=false;}
+ }
+
  btn.onclick=()=>{dialog.showModal();renderDialog();fetchStatus(true);};
  el('cr-close').onclick=()=>dialog.close();
  el('cr-refresh').onclick=()=>fetchStatus(true);
+ el('cr-close-notice').onclick=()=>remoteCloseNotice();
  el('cr-ack').onclick=()=>markAllRead();
  window.addEventListener('duty-cloud-config',()=>{latestStatus=null;updateButton();schedule();if(cloud.ready())fetchStatus(false);});
  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&cloud.ready())fetchStatus(false);});
