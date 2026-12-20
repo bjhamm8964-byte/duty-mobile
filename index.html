@@ -2700,22 +2700,22 @@ SOFTWARE.
   #cr-status-btn.is-red .cr-dot{background:#dc2626;box-shadow:0 0 0 3px #ef444444}
   #cr-status-btn .cr-badge{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:#dc2626;color:#fff;font-size:11px;font-weight:700;line-height:1}
   #cr-status-btn .cr-badge[hidden]{display:none}
-  #cr-dialog{width:min(680px,94vw);max-height:86dvh;overflow:hidden;border:1px solid #cddcd3;border-radius:16px;padding:20px 22px 18px;color:#17332d;background:#fff;font:15px/1.6 -apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif}
+  #cr-dialog{width:min(680px,calc(100vw - 20px));max-height:90dvh;overflow:hidden;border:1px solid #cddcd3;border-radius:16px;padding:18px 20px 16px;color:#17332d;background:#fff;font:15px/1.5 -apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif}
   #cr-dialog[open]{display:flex;flex-direction:column}
   #cr-dialog::backdrop{background:#163a3066}
-  #cr-dialog h2{margin:0 42px 8px 0;font-size:20px}
-  #cr-close{position:absolute;right:14px;top:14px;font-size:22px;padding:2px 10px;border:1px solid #d5e0d8;border-radius:8px;background:#f4f7f5;cursor:pointer}
+  #cr-dialog h2{margin:0 42px 6px 0;font-size:19px;line-height:1.3}
+  #cr-close{position:absolute;right:12px;top:12px;width:36px;height:36px;min-height:36px;font-size:22px;padding:0;display:inline-flex;align-items:center;justify-content:center;border:1px solid #d5e0d8;border-radius:9px;background:#f4f7f5;cursor:pointer}
   .cr-top{flex:0 0 auto}
-  .cr-legend{display:flex;gap:10px;flex-wrap:wrap;font-size:12px;color:#556e61;margin:0 0 8px}
-  .cr-meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:8px;margin:8px 0 12px}
-  .cr-card{background:#f5f9f6;border:1px solid #dce6de;border-radius:10px;padding:9px 12px}
-  .cr-card small{display:block;font-size:12px;color:#62786c}
-  .cr-card strong{font-size:14px;color:#17332d}
+  .cr-legend{display:flex;gap:6px 10px;flex-wrap:wrap;font-size:12px;color:#556e61;margin:0 0 6px;line-height:1.4}
+  .cr-meta{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:6px 0 10px}
+  .cr-card{background:#f5f9f6;border:1px solid #dce6de;border-radius:10px;padding:8px 10px;min-width:0}
+  .cr-card small{display:block;font-size:11px;color:#62786c;line-height:1.3}
+  .cr-card strong{display:block;font-size:13px;color:#17332d;line-height:1.35;margin-top:2px;overflow-wrap:anywhere}
   .cr-card.ok{background:#f0fdf4;border-color:#86efac}
   .cr-card.warn{background:#fffbeb;border-color:#fcd34d}
   .cr-card.danger{background:#fef2f2;border-color:#fca5a5}
-  .cr-actions{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 10px}
-  .cr-actions button{padding:8px 13px;border-radius:8px;border:1px solid #cbd9ce;background:#fff;color:#1b4d3a;cursor:pointer;font-size:14px}
+  .cr-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0 10px}
+  .cr-actions button{min-width:0;width:100%;min-height:40px;padding:7px 10px;border-radius:9px;border:1px solid #cbd9ce;background:#fff;color:#1b4d3a;cursor:pointer;font-size:13px;line-height:1.25;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .cr-actions button:disabled{opacity:.45;cursor:default}
   .cr-close-btn{white-space:nowrap;font-weight:600;transition:background .15s,border-color .15s,color .15s}
   .cr-close-btn.is-open{background:#fff1f2!important;border-color:#fda4af!important;color:#9f1239!important}
@@ -2723,9 +2723,19 @@ SOFTWARE.
   .cr-close-btn.is-closed{background:#ecfdf5!important;border-color:#86efac!important;color:#166534!important}
   .cr-actions button.cr-btn-clear{background:#fef2f2;border-color:#fca5a5;color:#b91c1c;font-weight:600}
   .cr-actions button.cr-btn-clear:hover:not(:disabled){background:#fee2e2;border-color:#ef4444}
-  #cr-msg{font-size:13px;color:#526e60;min-height:20px;margin-bottom:6px}
-  .cr-list-bar{flex:0 0 auto;display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;color:#5b7367;padding:8px 2px 6px;border-top:1px solid #e4ede6}
-  .cr-list-wrap{flex:1 1 auto;min-height:0;max-height:min(320px,38dvh);overflow-y:auto;overscroll-behavior:contain;padding-right:2px}
+  #cr-msg{font-size:12px;color:#526e60;min-height:18px;margin-bottom:4px;line-height:1.4}
+  .cr-list-bar{flex:0 0 auto;display:flex;justify-content:space-between;align-items:center;gap:8px;font-size:12px;color:#5b7367;padding:7px 2px 6px;border-top:1px solid #e4ede6}
+  .cr-list-wrap{flex:1 1 auto;min-height:150px;overflow-y:auto;overscroll-behavior:contain;padding-right:2px;-webkit-overflow-scrolling:touch}
+  @media(max-width:600px){
+   #cr-dialog{padding:14px 13px 12px;border-radius:16px}
+   #cr-dialog h2{font-size:17px;margin:0 40px 5px 0}
+   .cr-legend{font-size:11px;gap:4px 8px}
+   .cr-meta{gap:6px;margin:6px 0 8px}
+   .cr-card{padding:7px 9px}
+   .cr-card strong{font-size:12.5px}
+   .cr-actions{gap:7px;margin:6px 0 8px}
+   .cr-actions button{min-height:40px;padding:6px 8px;font-size:13px}
+  }
   .cr-list{list-style:none;padding:0;margin:0;display:grid;gap:8px}
   .cr-item{border:1px solid #dce6de;border-radius:10px;padding:10px 12px;background:#fafcfa;overflow-wrap:anywhere;word-break:break-word}
   .cr-item.unread{border-color:#f59e0b;background:#fffbeb}
@@ -2769,7 +2779,7 @@ SOFTWARE.
 
  const dialog=document.createElement('dialog');
  dialog.id='cr-dialog';
- dialog.innerHTML='<button id="cr-close" type="button" aria-label="关闭教室端状态">×</button><div class="cr-top"><h2>🖥️ 教室端状态与防乱关监控</h2><div class="cr-legend"><span>🟢 已亮屏送达</span><span>🔵 在线待命</span><span>🟡 同步中/断网恢复</span><span>🔴 异常关窗/强杀/失联</span></div><div id="cr-msg" role="status"></div><div class="cr-meta" id="cr-meta"></div><div class="cr-actions"><button id="cr-refresh" type="button">↻ 刷新状态</button><button id="cr-close-duty" class="cr-close-btn" type="button">⏹ 远程关闭值日窗</button><button id="cr-close-notice" class="cr-close-btn" type="button">⏹ 远程关闭公告窗</button><button id="cr-clear" type="button" class="cr-btn-clear">🗑️ 全部清除</button></div></div><div class="cr-list-bar"><span id="cr-list-count">异常与运行记录</span><span>独立滚动 · 最多保留 30 条</span></div><div class="cr-list-wrap"><ul class="cr-list" id="cr-list"></ul></div>';
+ dialog.innerHTML='<button id="cr-close" type="button" aria-label="关闭教室端状态">×</button><div class="cr-top"><h2>🖥️ 教室端状态与防乱关监控</h2><div class="cr-legend"><span>🟢 已亮屏送达</span><span>🔵 在线待命</span><span>🟡 同步中/断网恢复</span><span>🔴 异常关窗/强杀/失联</span></div><div id="cr-msg" role="status"></div><div class="cr-meta" id="cr-meta"></div><div class="cr-actions"><button id="cr-refresh" type="button">↻ 刷新状态</button><button id="cr-clear" type="button" class="cr-btn-clear">🗑️ 全部清除</button><button id="cr-close-duty" class="cr-close-btn" type="button">⏹ 关值日窗</button><button id="cr-close-notice" class="cr-close-btn" type="button">⏹ 关公告窗</button></div></div><div class="cr-list-bar"><span id="cr-list-count">异常与运行记录</span><span>独立滚动 · 最多保留 30 条</span></div><div class="cr-list-wrap"><ul class="cr-list" id="cr-list"></ul></div>';
  document.body.append(dialog);
 
  const el=id=>document.getElementById(id);
@@ -2875,34 +2885,34 @@ SOFTWARE.
     b.disabled=false;
     if(tr.phase==='sending'){
      b.classList.add('is-closing');
-     b.textContent='⏳ 正在发送关闭指令…';
+     b.textContent='⏳ 发送中…';
      b.title='正在向云端下发远程关闭'+tr.fullLabel+'指令';
      b.disabled=true;
     }else if(tr.phase==='waiting'){
      b.classList.add('is-closing');
-     b.textContent='⏳ 等待教室关闭中…';
+     b.textContent='⏳ 等待关闭中…';
      b.title='已下发关闭指令，正在自动核验教室端回执；点击可立即刷新状态';
     }else if(tr.phase==='confirmed'){
      const t=fmtHHMMSS(tr.confirmedAt||latestStatus?.lastSeenAt);
      b.classList.add('is-closed');
-     b.textContent=t?('✓ '+tr.label+'已关闭 ('+t+')'):('✓ '+tr.fullLabel+'已关闭');
-     b.title='教室端已确认关闭'+tr.fullLabel+'（点击可再次下发关闭指令并校验）';
+     b.textContent=isDlg?(t?('✓ '+tr.label+'已关 · '+t.slice(0,5)):('✓ '+tr.label+'已关闭')):(t?('✓ '+tr.label+'已关闭 ('+t+')'):('✓ '+tr.fullLabel+'已关闭'));
+     b.title='教室端已确认关闭'+tr.fullLabel+'；点击仅刷新最新状态（防误触，仅亮屏变红时才发送关闭指令）';
     }else if(tr.phase==='timeout'){
      b.classList.add('is-closing');
-     b.textContent='⚠️ 待教室确认关闭（点此重试）';
+     b.textContent=isDlg?'⚠️ 未确认（重试）':'⚠️ 待教室确认关闭（点此重试）';
      b.title='暂未收到教室关闭回执，教室可能离线或休眠；点击重新发送关闭指令';
     }else if(!cloud.ready()||!latestStatus){
-     b.textContent=isDlg?('⏹ 远程关闭'+tr.label):('⏹ 关闭'+tr.fullLabel);
-     b.title='远程关闭教室大屏上的'+(tr.target==='duty'?'值日展示':'公告板')+'窗口';
+     b.textContent=isDlg?('↻ 检查'+tr.label):('⏹ 关闭'+tr.fullLabel);
+     b.title='点击刷新教室端最新状态，确认亮屏后再关闭';
     }else if(visible){
      b.classList.add('is-open');
-     b.textContent=isDlg?('⏹ 远程关闭'+tr.label):('⏹ 关闭'+tr.fullLabel);
+     b.textContent=isDlg?('⏹ 关'+tr.label):('⏹ 关闭'+tr.fullLabel);
      b.title='教室大屏当前正在亮屏显示'+(tr.target==='duty'?'值日展示':'公告板')+'，点击远程关闭';
     }else{
      const t=fmtHHMM(latestStatus.lastSeenAt);
      b.classList.add('is-closed');
-     b.textContent=t?('✓ '+tr.fullLabel+'已关闭 · '+t):('✓ '+tr.fullLabel+'已关闭');
-     b.title='教室端当前未亮屏显示'+(tr.target==='duty'?'值日展示':'公告板')+'（最近在线 '+fmtTimeSec(latestStatus.lastSeenAt)+'）；点击可再次下发关闭指令并校验';
+     b.textContent=isDlg?(t?('✓ '+tr.label+'已关 · '+t):('✓ '+tr.label+'已关闭')):(t?('✓ '+tr.fullLabel+'已关闭 · '+t):('✓ '+tr.fullLabel+'已关闭'));
+     b.title='教室端当前未亮屏显示'+(tr.target==='duty'?'值日展示':'公告板')+'（最近在线 '+fmtTimeSec(latestStatus.lastSeenAt)+'）；点击仅刷新最新状态（防误触）';
     }
    }
   }
@@ -3125,6 +3135,24 @@ SOFTWARE.
    return;
   }
   if(busy)return;
+  const activeWins=Array.isArray(latestStatus?.activeWindows)?latestStatus.activeWindows:[];
+  const isVisible=activeWins.includes(target);
+  // Anti-misclick guard: only fire remote close when window is actually red/open (or retrying after timeout).
+  // In green closed or unloaded states, tapping only refreshes latest status without sending a close command.
+  if(tr.phase!=='timeout'&&(!latestStatus||tr.phase==='confirmed'||!isVisible)){
+   const hadStatus=!!latestStatus;
+   await fetchStatus(true);
+   const nowWins=Array.isArray(latestStatus?.activeWindows)?latestStatus.activeWindows:[];
+   if(nowWins.includes(target)){
+    el('cr-msg').textContent='检测到'+tr.fullLabel+'当前正亮屏，按钮已变红，请再点一次即可远程关闭。';
+    showBannerToast('检测到'+tr.fullLabel+'正亮屏','按钮已变为红色，再点一次即可远程关闭','info',4500);
+   }else{
+    const hint=hadStatus?('✓ '+tr.fullLabel+'已处于关闭状态（已刷新最新状态，未重复发送指令）'):('已刷新最新状态：'+tr.fullLabel+'当前未亮屏');
+    el('cr-msg').textContent=hint;
+    showBannerToast('✓ '+tr.fullLabel+'已关闭','已刷新最新状态，防误触未重复发送关闭指令','ok',3500);
+   }
+   return;
+  }
   clearCloseTimers(target);
   busy=true;
   tr.phase='sending';
@@ -3201,12 +3229,18 @@ SOFTWARE.
  const oldOptions=$('deep').closest('.mobile-card');
  for(const id of ['deep','zone2']){const element=$(id);if(element)options.append(element.closest('label'));}
  move(options,['managePause']);if(oldOptions&&!oldOptions.querySelector('input,select,button'))oldOptions.remove();
+ // Move classroom status pill into sticky top header (left of date input) so #mobileQuick can hide cleanly without an empty green box.
+ const crStatusBtn=$('cr-status-btn'),headerActions=document.querySelector('#frame>header .header-actions'),dateInput=$('date');
+ if(crStatusBtn&&headerActions){
+  if(dateInput&&dateInput.parentElement===headerActions)headerActions.insertBefore(crStatusBtn,dateInput);
+  else headerActions.prepend(crStatusBtn);
+ }
  // A late emergency module may still use this old quick container; only hide if empty.
  if(quick&&!quick.querySelector('button'))quick.hidden=true;
  fab.id='mobileActionsOpen';fab.textContent='☰ 操作';fab.setAttribute('aria-label','打开值日操作菜单');fab.setAttribute('aria-haspopup','dialog');fab.hidden=false;
  window.DutyEmergencyStatus?.attachBadge(fab,'打开值日操作菜单');
  fab.onclick=()=>menu.showModal();$('mobileActionsClose').onclick=()=>menu.close();
- menu.addEventListener('click',event=>{const button=event.target.closest('button');if(button&&['showPreview','dc-get-plan','urgent-open','cr-close-duty-btn','showPaste','menuCloudPresence','showRework','areaTemplates','managePause'].includes(button.id))menu.close();},true);
+ menu.addEventListener('click',event=>{const button=event.target.closest('button');if(!button)return;if(button.id==='cr-close-duty-btn'&&button.classList.contains('is-closed'))return;if(['showPreview','dc-get-plan','urgent-open','cr-close-duty-btn','showPaste','menuCloudPresence','showRework','areaTemplates','managePause'].includes(button.id))menu.close();},true);
  menu.addEventListener('click',event=>{if(event.target===menu){const r=menu.getBoundingClientRect();if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)menu.close();}});
 
  const controls=$('auto').parentElement;controls.classList.add('mobile-job-controls');
@@ -3254,7 +3288,7 @@ SOFTWARE.
  #mobileActionsOpen.touch-publish,body[data-mobile-view] #mobileActionsOpen.touch-publish{display:none!important;position:fixed;right:max(12px,calc((100vw - 616px)/2));bottom:calc(64px + env(safe-area-inset-bottom,0px));z-index:65;min-height:48px;padding:10px 18px;border-radius:16px;box-shadow:0 6px 18px #123c3033;font-size:16px}
  body.mobile-has-bar #mobileActionsOpen.touch-publish{bottom:calc(128px + env(safe-area-inset-bottom,0px))}
  #mobileActions{position:fixed;inset:0;margin:auto;width:min(calc(100% - 24px),600px);height:fit-content;max-height:calc(100dvh - 48px - env(safe-area-inset-top,0px) - env(safe-area-inset-bottom,0px));padding:0;border:1px solid #cad9cd;border-radius:20px;color:#173d30;background:#f4f8f1;overflow:hidden}
- #mobileActions[open]{display:flex;flex-direction:column}#mobileActions::backdrop{background:#12392c66}.ma-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;border-bottom:1px solid #dce6d9;background:#fff;flex:none}.ma-head h2{font-size:20px;margin:0}#mobileActionsClose{min-width:44px;min-height:44px;font-size:27px;padding:0;border-radius:12px;background:#edf4eb;border:0}.ma-body{overflow:auto;min-height:0;padding:0 16px 18px;overscroll-behavior:contain}.ma-hint{font-size:13px;line-height:1.6;color:#687d6c}.ma-body section{margin-top:16px}.ma-body h3{font-size:14px;margin:0 0 8px;color:#5e7565}.ma-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.ma-grid>button{width:100%!important;min-width:0;min-height:48px;margin:0!important;padding:9px 10px;font-size:14px;white-space:normal;line-height:1.4}.ma-grid #showPreview{grid-column:1/-1;background:#216b50;color:#fff}.ma-grid button[aria-pressed=true]{background:#216b50;color:#fff}.ma-grid #urgent-open{grid-column:auto}.ma-options>label{display:flex;gap:10px;align-items:center;background:#fff;border:1px solid #d5e1d1;border-radius:10px;padding:10px;font-size:14px;min-height:48px;margin:0}.ma-options input[type=checkbox]{width:20px;height:20px;flex:none}#mobileQuick[hidden]{display:none!important}body[data-mobile-view] .auto-controls:empty{display:none}body[data-mobile-view] #areas{padding-bottom:90px}
+ #mobileActions[open]{display:flex;flex-direction:column}#mobileActions::backdrop{background:#12392c66}.ma-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 16px;border-bottom:1px solid #dce6d9;background:#fff;flex:none}.ma-head h2{font-size:20px;margin:0}#mobileActionsClose{min-width:44px;min-height:44px;font-size:27px;padding:0;border-radius:12px;background:#edf4eb;border:0}.ma-body{overflow:auto;min-height:0;padding:0 16px 18px;overscroll-behavior:contain}.ma-hint{font-size:13px;line-height:1.6;color:#687d6c}.ma-body section{margin-top:16px}.ma-body h3{font-size:14px;margin:0 0 8px;color:#5e7565}.ma-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.ma-grid>button{width:100%!important;min-width:0;min-height:48px;margin:0!important;padding:9px 10px;font-size:14px;white-space:normal;line-height:1.4}.ma-grid #showPreview{grid-column:1/-1;background:#216b50;color:#fff}.ma-grid button[aria-pressed=true]{background:#216b50;color:#fff}.ma-grid #urgent-open{grid-column:auto}.ma-grid #cr-close-duty-btn,.ma-grid #managePause{grid-column:1/-1;white-space:nowrap}.ma-options>label{display:flex;gap:10px;align-items:center;background:#fff;border:1px solid #d5e1d1;border-radius:10px;padding:10px;font-size:14px;min-height:48px;margin:0}.ma-options input[type=checkbox]{width:20px;height:20px;flex:none}#mobileQuick[hidden]{display:none!important}#frame>header .header-actions #cr-status-btn{display:inline-flex!important;align-items:center;min-height:38px;height:38px;padding:0 10px;font-size:12.5px;border-radius:10px;flex-shrink:0}body[data-mobile-view] .auto-controls:empty{display:none}body[data-mobile-view] #areas{padding-bottom:90px}
 
  #refreshCloudPresence{display:block;margin:0 14px 8px;min-height:44px}
  body[data-mobile-view] #undo{display:none!important}
