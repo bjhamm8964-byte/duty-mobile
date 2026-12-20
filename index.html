@@ -2717,9 +2717,10 @@ SOFTWARE.
   .cr-actions{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 10px}
   .cr-actions button{padding:8px 13px;border-radius:8px;border:1px solid #cbd9ce;background:#fff;color:#1b4d3a;cursor:pointer;font-size:14px}
   .cr-actions button:disabled{opacity:.45;cursor:default}
-  .cr-actions button.is-open{background:#fff1f2;border-color:#fda4af;color:#9f1239;font-weight:600}
-  .cr-actions button.is-closing{background:#fef3c7;border-color:#f59e0b;color:#92400e;font-weight:600}
-  .cr-actions button.is-closed{background:#ecfdf5;border-color:#86efac;color:#166534;font-weight:600}
+  .cr-close-btn{white-space:nowrap;font-weight:600;transition:background .15s,border-color .15s,color .15s}
+  .cr-close-btn.is-open{background:#fff1f2!important;border-color:#fda4af!important;color:#9f1239!important}
+  .cr-close-btn.is-closing{background:#fef3c7!important;border-color:#f59e0b!important;color:#92400e!important}
+  .cr-close-btn.is-closed{background:#ecfdf5!important;border-color:#86efac!important;color:#166534!important}
   .cr-actions button.cr-btn-clear{background:#fef2f2;border-color:#fca5a5;color:#b91c1c;font-weight:600}
   .cr-actions button.cr-btn-clear:hover:not(:disabled){background:#fee2e2;border-color:#ef4444}
   #cr-msg{font-size:13px;color:#526e60;min-height:20px;margin-bottom:6px}
@@ -2747,10 +2748,18 @@ SOFTWARE.
  document.head.append(style);
 
  const isMobile=!!document.getElementById('mobileQuick');
+ const closeDutyTopBtn=document.createElement('button');
+ closeDutyTopBtn.id='cr-close-duty-btn';closeDutyTopBtn.type='button';closeDutyTopBtn.className='cr-close-btn';
+ closeDutyTopBtn.textContent='⏹ 关闭教室值日窗';
+ closeDutyTopBtn.title='远程关闭教室大屏上的值日展示窗口';
  const btn=document.createElement('button');
  btn.id='cr-status-btn';btn.type='button';
  btn.innerHTML='<span class="cr-dot" aria-hidden="true"></span><span id="cr-btn-text">教室端</span><span class="cr-badge" id="cr-unread" hidden>0</span>';
  const mobileQuick=document.getElementById('mobileQuick');
+ const urgentBtn=document.getElementById('urgent-open');
+ if(urgentBtn){urgentBtn.after(closeDutyTopBtn);}
+ else if(mobileQuick){mobileQuick.style.flexWrap='wrap';mobileQuick.append(closeDutyTopBtn);}
+ else (document.querySelector('.header-actions')||document.body).append(closeDutyTopBtn);
  if(mobileQuick){mobileQuick.style.flexWrap='wrap';mobileQuick.append(btn);}
  else (document.querySelector('.header-actions')||document.body).append(btn);
 
@@ -2760,12 +2769,15 @@ SOFTWARE.
 
  const dialog=document.createElement('dialog');
  dialog.id='cr-dialog';
- dialog.innerHTML='<button id="cr-close" type="button" aria-label="关闭教室端状态">×</button><div class="cr-top"><h2>🖥️ 教室端状态与防乱关监控</h2><div class="cr-legend"><span>🟢 已亮屏送达</span><span>🔵 在线待命</span><span>🟡 同步中/断网恢复</span><span>🔴 异常关窗/强杀/失联</span></div><div id="cr-msg" role="status"></div><div class="cr-meta" id="cr-meta"></div><div class="cr-actions"><button id="cr-refresh" type="button">↻ 刷新状态</button><button id="cr-close-notice" type="button">⏹ 远程关闭公告窗</button><button id="cr-clear" type="button" class="cr-btn-clear">🗑️ 全部清除</button></div></div><div class="cr-list-bar"><span id="cr-list-count">异常与运行记录</span><span>独立滚动 · 最多保留 30 条</span></div><div class="cr-list-wrap"><ul class="cr-list" id="cr-list"></ul></div>';
+ dialog.innerHTML='<button id="cr-close" type="button" aria-label="关闭教室端状态">×</button><div class="cr-top"><h2>🖥️ 教室端状态与防乱关监控</h2><div class="cr-legend"><span>🟢 已亮屏送达</span><span>🔵 在线待命</span><span>🟡 同步中/断网恢复</span><span>🔴 异常关窗/强杀/失联</span></div><div id="cr-msg" role="status"></div><div class="cr-meta" id="cr-meta"></div><div class="cr-actions"><button id="cr-refresh" type="button">↻ 刷新状态</button><button id="cr-close-duty" class="cr-close-btn" type="button">⏹ 远程关闭值日窗</button><button id="cr-close-notice" class="cr-close-btn" type="button">⏹ 远程关闭公告窗</button><button id="cr-clear" type="button" class="cr-btn-clear">🗑️ 全部清除</button></div></div><div class="cr-list-bar"><span id="cr-list-count">异常与运行记录</span><span>独立滚动 · 最多保留 30 条</span></div><div class="cr-list-wrap"><ul class="cr-list" id="cr-list"></ul></div>';
  document.body.append(dialog);
 
  const el=id=>document.getElementById(id);
  let latestStatus=null,busy=false,timer=null;
- const closeTrack={phase:'idle',sentAtMs:0,confirmedAt:null,timers:[]};
+ const closeTracks={
+  duty:{target:'duty',label:'值日窗',fullLabel:'教室值日窗',phase:'idle',sentAtMs:0,confirmedAt:null,timers:[]},
+  notice:{target:'notice',label:'公告窗',fullLabel:'教室公告窗',phase:'idle',sentAtMs:0,confirmedAt:null,timers:[]}
+ };
 
  function fmtTimeSec(iso){
   if(!iso)return '暂无';
@@ -2842,59 +2854,78 @@ SOFTWARE.
   );
  }
 
- function clearCloseTimers(){
-  while(closeTrack.timers.length)clearTimeout(closeTrack.timers.pop());
+ function clearCloseTimers(target){
+  const list=target?[closeTracks[target]]:Object.values(closeTracks);
+  for(const tr of list){
+   if(!tr)continue;
+   while(tr.timers.length)clearTimeout(tr.timers.pop());
+  }
  }
 
- function updateCloseNoticeBtn(){
-  const b=el('cr-close-notice');
-  if(!b)return;
+ function updateCloseButtons(){
   const activeWins=Array.isArray(latestStatus?.activeWindows)?latestStatus.activeWindows:[];
-  const noticeVisible=activeWins.includes('notice');
-  b.classList.remove('is-open','is-closing','is-closed');
-  b.disabled=false;
-  if(closeTrack.phase==='sending'){
-   b.classList.add('is-closing');
-   b.textContent='⏳ 正在发送关闭指令…';
-   b.disabled=true;
-  }else if(closeTrack.phase==='waiting'){
-   b.classList.add('is-closing');
-   b.textContent='⏳ 等待教室关闭中…';
-  }else if(closeTrack.phase==='confirmed'){
-   const t=fmtHHMMSS(closeTrack.confirmedAt||latestStatus?.lastSeenAt);
-   b.classList.add('is-closed');
-   b.textContent=t?('✓ 公告窗已关闭 ('+t+')'):'✓ 教室公告窗已关闭';
-  }else if(closeTrack.phase==='timeout'){
-   b.classList.add('is-closing');
-   b.textContent='⚠️ 待教室确认关闭（点此重试）';
-  }else if(!cloud.ready()||!latestStatus){
-   b.textContent='⏹ 远程关闭公告窗';
-  }else if(noticeVisible){
-   b.classList.add('is-open');
-   b.textContent='⏹ 远程关闭公告窗';
-  }else{
-   const t=fmtHHMM(latestStatus.lastSeenAt);
-   b.classList.add('is-closed');
-   b.textContent=t?('✓ 教室公告窗已关闭 · '+t):'✓ 教室公告窗已关闭';
+  const groups=[
+   {tr:closeTracks.duty,visible:activeWins.includes('duty'),btns:[{el:closeDutyTopBtn,isDlg:false},{el:el('cr-close-duty'),isDlg:true}]},
+   {tr:closeTracks.notice,visible:activeWins.includes('notice'),btns:[{el:el('cr-close-notice'),isDlg:true}]}
+  ];
+  for(const {tr,visible,btns} of groups){
+   for(const {el:b,isDlg} of btns){
+    if(!b)continue;
+    b.classList.remove('is-open','is-closing','is-closed');
+    b.disabled=false;
+    if(tr.phase==='sending'){
+     b.classList.add('is-closing');
+     b.textContent='⏳ 正在发送关闭指令…';
+     b.title='正在向云端下发远程关闭'+tr.fullLabel+'指令';
+     b.disabled=true;
+    }else if(tr.phase==='waiting'){
+     b.classList.add('is-closing');
+     b.textContent='⏳ 等待教室关闭中…';
+     b.title='已下发关闭指令，正在自动核验教室端回执；点击可立即刷新状态';
+    }else if(tr.phase==='confirmed'){
+     const t=fmtHHMMSS(tr.confirmedAt||latestStatus?.lastSeenAt);
+     b.classList.add('is-closed');
+     b.textContent=t?('✓ '+tr.label+'已关闭 ('+t+')'):('✓ '+tr.fullLabel+'已关闭');
+     b.title='教室端已确认关闭'+tr.fullLabel+'（点击可再次下发关闭指令并校验）';
+    }else if(tr.phase==='timeout'){
+     b.classList.add('is-closing');
+     b.textContent='⚠️ 待教室确认关闭（点此重试）';
+     b.title='暂未收到教室关闭回执，教室可能离线或休眠；点击重新发送关闭指令';
+    }else if(!cloud.ready()||!latestStatus){
+     b.textContent=isDlg?('⏹ 远程关闭'+tr.label):('⏹ 关闭'+tr.fullLabel);
+     b.title='远程关闭教室大屏上的'+(tr.target==='duty'?'值日展示':'公告板')+'窗口';
+    }else if(visible){
+     b.classList.add('is-open');
+     b.textContent=isDlg?('⏹ 远程关闭'+tr.label):('⏹ 关闭'+tr.fullLabel);
+     b.title='教室大屏当前正在亮屏显示'+(tr.target==='duty'?'值日展示':'公告板')+'，点击远程关闭';
+    }else{
+     const t=fmtHHMM(latestStatus.lastSeenAt);
+     b.classList.add('is-closed');
+     b.textContent=t?('✓ '+tr.fullLabel+'已关闭 · '+t):('✓ '+tr.fullLabel+'已关闭');
+     b.title='教室端当前未亮屏显示'+(tr.target==='duty'?'值日展示':'公告板')+'（最近在线 '+fmtTimeSec(latestStatus.lastSeenAt)+'）；点击可再次下发关闭指令并校验';
+    }
+   }
   }
  }
 
  function checkCloseConfirmation(status){
   const activeWins=Array.isArray(status?.activeWindows)?status.activeWindows:[];
-  const noticeVisible=activeWins.includes('notice');
-  if(closeTrack.phase==='waiting'){
-   const seenMs=status?.lastSeenAt?Date.parse(status.lastSeenAt):NaN;
-   if(!noticeVisible&&Number.isFinite(seenMs)&&seenMs>=closeTrack.sentAtMs-1500){
-    clearCloseTimers();
-    closeTrack.phase='confirmed';
-    closeTrack.confirmedAt=status.lastSeenAt;
-    const t=fmtTimeSec(status.lastSeenAt);
-    el('cr-msg').textContent='✅ 教室公告窗已确认关闭（'+t+'）';
-    showBannerToast('✅ 教室公告窗已关闭','教室端已于 '+t+' 确认关闭公告板窗口','ok',8000);
+  for(const tr of Object.values(closeTracks)){
+   const visible=activeWins.includes(tr.target);
+   if(tr.phase==='waiting'){
+    const seenMs=status?.lastSeenAt?Date.parse(status.lastSeenAt):NaN;
+    if(!visible&&Number.isFinite(seenMs)&&seenMs>=tr.sentAtMs-1500){
+     clearCloseTimers(tr.target);
+     tr.phase='confirmed';
+     tr.confirmedAt=status.lastSeenAt;
+     const t=fmtTimeSec(status.lastSeenAt);
+     el('cr-msg').textContent='✅ '+tr.fullLabel+'已确认关闭（'+t+'）';
+     showBannerToast('✅ '+tr.fullLabel+'已关闭','教室端已于 '+t+' 确认关闭'+(tr.target==='duty'?'值日展示':'公告板')+'窗口','ok',8000);
+    }
+   }else if(tr.phase==='confirmed'&&visible){
+    tr.phase='idle';
+    tr.confirmedAt=null;
    }
-  }else if(closeTrack.phase==='confirmed'&&noticeVisible){
-   closeTrack.phase='idle';
-   closeTrack.confirmedAt=null;
   }
  }
 
@@ -2942,19 +2973,19 @@ SOFTWARE.
  function updateButton(){
   btn.classList.remove('is-green','is-blue','is-amber','is-red');
   const badge=el('cr-unread'),text=el('cr-btn-text');
-  if(!cloud.ready()||!latestStatus){text.textContent='教室端';badge.hidden=true;updateCloseNoticeBtn();return;}
+  if(!cloud.ready()||!latestStatus){text.textContent='教室端';badge.hidden=true;updateCloseButtons();return;}
   const st=evaluateState(latestStatus);
   const unread=st.unreadCount;
   badge.hidden=unread<=0;badge.textContent=unread>99?'99+':String(unread);
   btn.classList.add(st.color);
   text.textContent=st.label;
-  updateCloseNoticeBtn();
+  updateCloseButtons();
  }
 
  function renderDialog(){
   const meta=el('cr-meta'),list=el('cr-list'),clearBtn=el('cr-clear'),countEl=el('cr-list-count');
   meta.replaceChildren();list.replaceChildren();
-  if(!latestStatus){clearBtn.disabled=true;countEl.textContent='异常与运行记录';updateCloseNoticeBtn();return;}
+  if(!latestStatus){clearBtn.disabled=true;countEl.textContent='异常与运行记录';updateCloseButtons();return;}
   const st=evaluateState(latestStatus);
   const dates=Array.isArray(latestStatus.cachedDutyDates)?latestStatus.cachedDutyDates:[];
   const range=dates.length?(dates[0]+' ~ '+dates[dates.length-1]+'（'+dates.length+'天）'):'暂无';
@@ -2976,7 +3007,7 @@ SOFTWARE.
    const b=document.createElement('strong');b.textContent=v;
    d.append(s,b);meta.append(d);
   }
-  updateCloseNoticeBtn();
+  updateCloseButtons();
   const events=getVisibleEvents(latestStatus);
   clearBtn.disabled=busy||events.length===0;
   countEl.textContent=events.length?('异常与运行记录（共 '+events.length+' 条）'):'异常与运行记录（已清空）';
@@ -3013,7 +3044,8 @@ SOFTWARE.
    checkCloseConfirmation(latestStatus);
    updateButton();
    if(dialog.open)renderDialog();
-   if(closeTrack.phase!=='confirmed'&&closeTrack.phase!=='waiting'){
+   const hasActiveClose=Object.values(closeTracks).some(tr=>tr.phase==='confirmed'||tr.phase==='waiting');
+   if(!hasActiveClose){
     el('cr-msg').textContent='状态已更新（精确到秒，与公告板编辑端共用监控记录）。';
    }
    const toasted=getIdSet(TOASTED_KEY);let added=false;
@@ -3081,53 +3113,65 @@ SOFTWARE.
   timer=setInterval(()=>{if(!document.hidden&&cloud.ready())fetchStatus(false);},POLL_MS);
  }
 
- async function remoteCloseNotice(){
-  if(!cloud.ready())return;
-  if(closeTrack.phase==='waiting'){
+ async function remoteCloseWindow(target){
+  const tr=closeTracks[target];
+  if(!tr)return;
+  if(!cloud.ready()){
+   showBannerToast('请先连接教师凭证','在「值日云同步设置」中导入教师管理连接文件后再试','',5000);
+   return;
+  }
+  if(tr.phase==='waiting'){
    fetchStatus(true);
    return;
   }
   if(busy)return;
-  clearCloseTimers();
+  clearCloseTimers(target);
   busy=true;
-  closeTrack.phase='sending';
-  closeTrack.confirmedAt=null;
-  updateCloseNoticeBtn();
-  el('cr-msg').textContent='正在发送远程关闭教室公告窗指令…';
+  tr.phase='sending';
+  tr.confirmedAt=null;
+  updateCloseButtons();
+  el('cr-msg').textContent='正在发送远程关闭'+tr.fullLabel+'指令…';
   try{
-   const res=await cloud.request({action:'classroom-window-cmd',target:'notice',command:'close'});
+   const res=await cloud.request({action:'classroom-window-cmd',target,command:'close'});
    const cmdMs=res?.command?.createdAt?Date.parse(res.command.createdAt):NaN;
-   closeTrack.sentAtMs=Number.isFinite(cmdMs)?cmdMs:Date.now();
-   closeTrack.phase='waiting';
-   updateCloseNoticeBtn();
-   el('cr-msg').textContent='⏳ 已下发关闭指令，正在自动核验教室是否关闭（约 30 秒内确认）…';
-   showBannerToast('⏳ 已下发关闭教室公告窗指令','教室关闭后将自动弹出绿色确认提示','info',6000);
-   for(const delay of [4000,10000,18000,28000,38000,52000]){
-    closeTrack.timers.push(setTimeout(()=>{if(closeTrack.phase==='waiting')fetchStatus(false);},delay));
+   tr.sentAtMs=Number.isFinite(cmdMs)?cmdMs:Date.now();
+   tr.phase='waiting';
+   updateCloseButtons();
+   el('cr-msg').textContent='⏳ 已下发关闭'+tr.fullLabel+'指令，正在自动核验教室是否关闭（约 15 秒内确认）…';
+   showBannerToast('⏳ 已下发关闭'+tr.fullLabel+'指令','教室关闭后将自动弹出绿色确认提示','info',6000);
+   for(const delay of [3000,8000,15000,24000,36000,50000]){
+    tr.timers.push(setTimeout(()=>{if(tr.phase==='waiting')fetchStatus(false);},delay));
    }
-   closeTrack.timers.push(setTimeout(async()=>{
-    if(closeTrack.phase!=='waiting')return;
+   tr.timers.push(setTimeout(async()=>{
+    if(tr.phase!=='waiting')return;
     await fetchStatus(false);
-    if(closeTrack.phase==='waiting'){
-     closeTrack.phase='timeout';
-     updateCloseNoticeBtn();
-     el('cr-msg').textContent='⚠️ 暂未收到教室关闭回执（教室可能离线或处于休眠），可稍后刷新或点击重试。';
-     showBannerToast('⚠️ 暂未收到教室关闭回执','教室端可能处于离线或休眠时段，请稍后刷新状态核对','',8000);
+    if(tr.phase==='waiting'){
+     tr.phase='timeout';
+     updateCloseButtons();
+     el('cr-msg').textContent='⚠️ 暂未收到'+tr.fullLabel+'关闭回执（教室可能离线或处于休眠），可稍后刷新或点击重试。';
+     showBannerToast('⚠️ 暂未收到'+tr.fullLabel+'关闭回执','教室端可能处于离线或休眠时段，请稍后刷新状态核对','',8000);
     }
    },60000));
   }catch(err){
-   closeTrack.phase='idle';
-   updateCloseNoticeBtn();
+   tr.phase='idle';
+   updateCloseButtons();
    el('cr-msg').textContent=err.status===400?'服务端尚未升级远程关闭指令接口。':('下发关闭指令失败：'+err.message);
-  }finally{busy=false;updateCloseNoticeBtn();}
+   showBannerToast('下发关闭'+tr.fullLabel+'指令失败',err.message||'请检查网络连接','danger',6000);
+  }finally{busy=false;updateCloseButtons();}
  }
 
  btn.onclick=()=>{dialog.showModal();renderDialog();fetchStatus(true);};
  el('cr-close').onclick=()=>dialog.close();
  el('cr-refresh').onclick=()=>fetchStatus(true);
- el('cr-close-notice').onclick=()=>remoteCloseNotice();
+ closeDutyTopBtn.onclick=()=>remoteCloseWindow('duty');
+ el('cr-close-duty').onclick=()=>remoteCloseWindow('duty');
+ el('cr-close-notice').onclick=()=>remoteCloseWindow('notice');
  el('cr-clear').onclick=()=>clearAllEvents();
- window.addEventListener('duty-cloud-config',()=>{latestStatus=null;updateButton();schedule();if(cloud.ready())fetchStatus(false);});
+ window.addEventListener('duty-cloud-config',()=>{
+  clearCloseTimers();
+  for(const tr of Object.values(closeTracks)){tr.phase='idle';tr.confirmedAt=null;tr.sentAtMs=0;}
+  latestStatus=null;updateButton();schedule();if(cloud.ready())fetchStatus(false);
+ });
  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&cloud.ready())fetchStatus(false);});
 
  updateButton();schedule();
@@ -3148,7 +3192,7 @@ SOFTWARE.
  document.body.append(menu);const body=menu.querySelector('.ma-body');
  function group(title){const section=document.createElement('section'),h=document.createElement('h3'),grid=document.createElement('div');h.textContent=title;grid.className='ma-grid';section.append(h,grid);body.append(section);return grid;}
  function move(target,ids){for(const id of ids){const element=$(id);if(element)target.append(element);}}
- const common=group('常用操作');move(common,['showPreview','dc-get-plan','urgent-open']);
+ const common=group('常用操作');move(common,['showPreview','dc-get-plan','urgent-open','cr-close-duty-btn']);
 
  const inspection=group('安排与检查');move(inspection,['showPaste','mobileVacancies']);
  const cloudPresence=document.createElement('button');cloudPresence.id='menuCloudPresence';cloudPresence.type='button';cloudPresence.textContent='获取云端去向';cloudPresence.onclick=()=>$('refreshCloudPresence').click();inspection.append(cloudPresence);
@@ -3162,7 +3206,7 @@ SOFTWARE.
  fab.id='mobileActionsOpen';fab.textContent='☰ 操作';fab.setAttribute('aria-label','打开值日操作菜单');fab.setAttribute('aria-haspopup','dialog');fab.hidden=false;
  window.DutyEmergencyStatus?.attachBadge(fab,'打开值日操作菜单');
  fab.onclick=()=>menu.showModal();$('mobileActionsClose').onclick=()=>menu.close();
- menu.addEventListener('click',event=>{const button=event.target.closest('button');if(button&&['showPreview','dc-get-plan','urgent-open','showPaste','menuCloudPresence','showRework','areaTemplates','managePause'].includes(button.id))menu.close();},true);
+ menu.addEventListener('click',event=>{const button=event.target.closest('button');if(button&&['showPreview','dc-get-plan','urgent-open','cr-close-duty-btn','showPaste','menuCloudPresence','showRework','areaTemplates','managePause'].includes(button.id))menu.close();},true);
  menu.addEventListener('click',event=>{if(event.target===menu){const r=menu.getBoundingClientRect();if(event.clientX<r.left||event.clientX>r.right||event.clientY<r.top||event.clientY>r.bottom)menu.close();}});
 
  const controls=$('auto').parentElement;controls.classList.add('mobile-job-controls');
