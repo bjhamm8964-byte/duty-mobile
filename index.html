@@ -926,7 +926,9 @@ $('search').setAttribute('aria-label','搜索学生姓名');$('date').setAttribu
  const modal=document.createElement('dialog');modal.className='dc-modal';modal.innerHTML='<button id="dc-close" class="window-close" type="button" aria-label="关闭云同步设置" title="关闭云同步设置">×</button><h2>☁️ 教室云同步</h2><p>'+(role==='board'?'只接收已发布公告，不能修改安排。':'云端保存已发布公告与验收次数。照片及完整学生资料留在本机。')+'</p><label>公告接口地址（HTTPS）<input id="dc-url" type="url" placeholder="https://…/duty-sync" autocomplete="off"></label><label>'+(role==='board'?'白板查看凭证':'教师发布凭证')+'<input id="dc-token" type="password" autocomplete="off" spellcheck="false" autocapitalize="none"></label><small>凭证只保存在此浏览器，不加入公告或备份。仅在自己或教室专用设备连接。</small><div class="dc-message" id="dc-message" role="status"></div><input id="dc-connection-file" type="file" accept=".json,application/json" hidden><div class="dc-row"><button id="dc-import">📂 导入连接文件</button><button id="dc-save" class="dc-primary">保存并测试连接</button><button id="dc-disconnect">断开连接</button></div>';document.body.append(modal);
  const el=id=>document.getElementById(id);
  function valid(c){let u;try{u=new URL(c.url);}catch{throw Error('请填写完整的HTTPS接口地址');}if(u.protocol!=='https:'||u.username||u.password||u.search||u.hash)throw Error('接口需为HTTPS地址，不应包含密码、参数或片段');if(!/^[A-Za-z0-9_-]{43,128}$/.test(c.token||''))throw Error('请填写生成的完整连接凭证');return c;}
- async function request(data,c=config){valid(c);const control=new AbortController(),timer=setTimeout(()=>control.abort(),15000);try{const endpoint=String(data.action||'').startsWith('counts-')?c.url.replace(/\/duty-sync$/,'/duty-counts'):c.url;const res=await fetch(endpoint,{method:'POST',mode:'cors',credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify({...data,token:c.token}),signal:control.signal});let result;try{result=await res.json();}catch{throw Error('接口未返回公告数据，请检查云函数URL化地址');}if(!res.ok||!result.ok){const e=Error(result.error||'连接失败（'+res.status+'）');e.status=res.status;throw e;}return result;}catch(e){if(e.name==='AbortError')throw Error('连接超时，请检查网络');if(e instanceof TypeError)throw Error('无法连接，请检查网络、接口地址及允许来源设置');throw e;}finally{clearTimeout(timer);}}
+ const SAFE_RETRY_ACTIONS=new Set(['read','classroom-status-read','classroom-config-read','emergency-read','counts-read','counts-previous','templates-read','presence-latest','presence-read','issues-read','issues-pool','seating-read','seating-history','counts-save','counts-review']);
+ async function requestOnce(data,c=config){valid(c);const control=new AbortController(),timer=setTimeout(()=>control.abort(),15000);try{const endpoint=String(data.action||'').startsWith('counts-')?c.url.replace(/\/duty-sync$/,'/duty-counts'):c.url;const res=await fetch(endpoint,{method:'POST',mode:'cors',credentials:'omit',cache:'no-store',referrerPolicy:'no-referrer',headers:{'Content-Type':'text/plain;charset=UTF-8'},body:JSON.stringify({...data,token:c.token}),signal:control.signal});let result;try{result=await res.json();}catch{throw Error('接口未返回公告数据，请检查云函数URL化地址');}if(!res.ok||!result.ok){const e=Error(result.error||'连接失败（'+res.status+'）');e.status=res.status;throw e;}return result;}catch(e){if(e.name==='AbortError'){const err=Error('连接超时，请检查网络');err.retryable=true;throw err;}if(e instanceof TypeError){const err=Error('无法连接，请检查网络、接口地址及允许来源设置');err.retryable=true;throw err;}throw e;}finally{clearTimeout(timer);}}
+ async function request(data,c=config){const canRetry=SAFE_RETRY_ACTIONS.has(String(data?.action||''));try{return await requestOnce(data,c);}catch(e){if(canRetry&&e&&e.retryable){await new Promise(r=>setTimeout(r,900));return requestOnce(data,c);}throw e;}}
  function ready(){return !!config.url&&!!config.token;}
  function notify(){window.dispatchEvent(new Event('duty-cloud-config'));}
  function open(){el('dc-url').value=config.url||'';el('dc-token').value=config.token||'';el('dc-message').textContent=ready()?'已保存连接，可修改后重新测试。':'尚未连接，先部署云服务，再填写地址与凭证。';modal.showModal();}
@@ -2910,29 +2912,34 @@ SOFTWARE.
   #cr-status-btn .cr-badge{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:#dc2626;color:#fff;font-size:11px;font-weight:700;line-height:1}
   #cr-status-btn .cr-badge[hidden]{display:none}
 
-  #cr-dialog{width:min(620px,calc(100vw - 18px));max-height:92dvh;overflow:hidden;border:1px solid #cbd9d0;border-radius:18px;padding:0;color:#17332d;background:#f7faf8;font:14px/1.45 -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif;box-shadow:0 20px 50px rgba(15,41,32,.22)}
+  #cr-dialog{width:min(620px,calc(100vw - 16px));max-height:92dvh;overflow:hidden;border:1px solid #cbd9d0;border-radius:18px;padding:0;color:#17332d;background:#f7faf8;font:14px/1.45 -apple-system,BlinkMacSystemFont,'PingFang SC','Microsoft YaHei',sans-serif;box-shadow:0 20px 50px rgba(15,41,32,.22);box-sizing:border-box}
+  #cr-dialog *,#cr-dialog *::before,#cr-dialog *::after{box-sizing:border-box}
+  #cr-dialog button{min-height:0!important;font-family:inherit;line-height:1.25}
+  #cr-dialog input[type=checkbox]{width:18px!important;height:18px!important;min-height:0!important;margin:0!important;padding:0!important;flex:0 0 auto;accent-color:#1d6b4e;cursor:pointer}
+  #cr-dialog input[type=text],#cr-dialog input[type=time],#cr-dialog select{min-height:0!important;margin:0!important;font-family:inherit}
   #cr-dialog[open]{display:flex;flex-direction:column}
   #cr-dialog::backdrop{background:rgba(15,41,32,.46);backdrop-filter:blur(2px)}
-  .cr-head{background:#fff;padding:13px 16px 10px;border-bottom:1px solid #e2ebe5;display:flex;flex-direction:column;gap:10px;flex:0 0 auto}
-  .cr-head-row{display:flex;align-items:center;justify-content:space-between;gap:8px}
-  .cr-title-wrap{display:flex;align-items:center;gap:8px;min-width:0}
-  .cr-title-wrap h2{margin:0;font-size:17px;font-weight:700;white-space:nowrap}
-  .cr-live-pill{display:inline-flex;align-items:center;gap:5px;padding:2px 9px;border-radius:999px;font-size:11.5px;font-weight:700;background:#eef4f0;color:#466155;white-space:nowrap}
+  .cr-head{background:#fff;padding:13px 15px 10px;border-bottom:1px solid #e2ebe5;display:flex;flex-direction:column;gap:10px;flex:0 0 auto}
+  .cr-head-row{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}
+  .cr-title-wrap{display:flex;align-items:center;gap:7px;min-width:0;flex:1;flex-wrap:wrap}
+  .cr-title-wrap h2{margin:0;font-size:16.5px;font-weight:700;white-space:nowrap}
+  .cr-live-pill{display:inline-flex;align-items:center;gap:5px;padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:700;background:#eef4f0;color:#466155;white-space:nowrap}
   .cr-live-pill i{width:7px;height:7px;border-radius:50%;background:#94a3b8;display:inline-block}
   .cr-live-pill.online{background:#dcfce7;color:#166534}.cr-live-pill.online i{background:#16a34a}
   .cr-live-pill.offline{background:#fee2e2;color:#991b1b}.cr-live-pill.offline i{background:#dc2626}
   .cr-head-btns{display:flex;align-items:center;gap:6px;flex-shrink:0}
-  .cr-icon-btn{width:34px;height:34px;padding:0;border-radius:9px;border:1px solid #d5e0d8;background:#f4f8f5;color:#1b4d3a;font-size:16px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
+  .cr-icon-btn{width:34px!important;height:34px!important;padding:0!important;border-radius:10px!important;border:1px solid #d5e0d8;background:#f4f8f5;color:#1b4d3a;font-size:16px!important;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center}
   .cr-icon-btn:hover:not(:disabled){background:#e5efe8}
   .cr-icon-btn:disabled{opacity:.45;cursor:default}
 
-  .cr-tabs{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:#eef4f0;padding:4px;border-radius:11px}
-  .cr-tab{border:0;background:transparent;color:#4f6b5d;padding:7px 10px;border-radius:8px;font-size:13.5px;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;transition:background .15s,color .15s}
-  .cr-tab.active{background:#fff;color:#144d38;box-shadow:0 2px 6px rgba(15,41,32,.08)}
+  .cr-tabs{display:grid;grid-template-columns:1fr 1fr;gap:5px;background:#eef4f0;padding:4px;border-radius:12px}
+  .cr-tab{border:0!important;background:transparent;color:#4f6b5d;height:36px;padding:0 10px!important;border-radius:9px!important;font-size:13.5px!important;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:6px;transition:background .15s,color .15s}
+  .cr-tab.active{background:#fff!important;color:#144d38!important;box-shadow:0 2px 6px rgba(15,41,32,.08)}
   .cr-tab .cr-tab-dot{width:7px;height:7px;border-radius:50%;background:#f59e0b;display:none}
   .cr-tab .cr-tab-dot.show{display:inline-block}
 
-  .cr-body{flex:1 1 auto;overflow-y:auto;padding:13px 15px 16px;display:flex;flex-direction:column;gap:11px;-webkit-overflow-scrolling:touch}
+  .cr-body{flex:1 1 auto;overflow-y:auto;overflow-x:hidden;padding:12px 14px max(18px,env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:11px;-webkit-overflow-scrolling:touch}
+  .cr-pane{display:flex;flex-direction:column;gap:11px;min-width:0}
   .cr-pane[hidden]{display:none}
 
   /* Visual Miniature Classroom Screen Hero */
@@ -2969,74 +2976,86 @@ SOFTWARE.
   .cr-chip.lock{background:#7f1d1d;color:#fff}
 
   /* Window control cards */
-  .cr-card{background:#fff;border:1px solid #d8e5dc;border-radius:14px;padding:10px 12px;display:flex;flex-direction:column;gap:8px}
-  .cr-win-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:11px;background:#f6faf7;border:1px solid #e3ede6}
-  .cr-win-left{display:flex;align-items:center;gap:8px;min-width:0}
+  .cr-card{background:#fff;border:1px solid #d8e5dc;border-radius:14px;padding:11px 12px;display:flex;flex-direction:column;gap:9px;min-width:0}
+  .cr-win-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 11px;border-radius:11px;background:#f6faf7;border:1px solid #e3ede6;min-width:0}
+  .cr-win-left{display:flex;align-items:center;gap:8px;min-width:0;flex:1}
   .cr-win-ico{font-size:20px;line-height:1;flex-shrink:0}
-  .cr-win-meta{min-width:0}
-  .cr-win-name{font-size:14px;font-weight:800;color:#143b2e;display:flex;align-items:center;gap:6px}
-  .cr-layer-tag{font-size:11px;font-weight:700;padding:1px 7px;border-radius:999px;background:#e5ece7;color:#526b5e}
+  .cr-win-meta{min-width:0;flex:1}
+  .cr-win-name{font-size:14px;font-weight:800;color:#143b2e;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  .cr-layer-tag{font-size:11px;font-weight:700;padding:2px 8px;border-radius:999px;background:#e5ece7;color:#526b5e;white-space:nowrap}
   .cr-layer-tag.top{background:#16a34a;color:#fff}
   .cr-layer-tag.back{background:#0284c7;color:#fff}
   .cr-layer-tag.covered{background:#f59e0b;color:#fff}
   .cr-win-btns{display:flex;align-items:center;gap:6px;flex-shrink:0}
-  .cr-btn{border:1px solid #c6d6cb;background:#fff;color:#184a37;padding:7px 12px;border-radius:9px;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap;transition:all .14s}
+  .cr-btn{border:1px solid #c6d6cb;background:#fff;color:#184a37;height:36px;padding:0 12px!important;border-radius:10px!important;font-size:13px!important;font-weight:700;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:5px;transition:all .14s;max-width:100%}
   .cr-btn:hover:not(:disabled){background:#edf6ef}
   .cr-btn:disabled{opacity:.42;cursor:default}
-  .cr-btn.primary{background:#1d6b4e;border-color:#1d6b4e;color:#fff}
-  .cr-btn.primary:hover:not(:disabled){background:#16543d}
-  .cr-btn.warn{background:#fef3c7;border-color:#f59e0b;color:#92400e}
-  .cr-btn.danger{background:#fff1f2;border-color:#fda4af;color:#b91c1c}
-  .cr-btn.danger:hover:not(:disabled){background:#fee2e2}
-  .cr-btn.danger-solid{background:#dc2626;border-color:#dc2626;color:#fff}
+  .cr-btn.primary{background:#1d6b4e!important;border-color:#1d6b4e!important;color:#fff!important}
+  .cr-btn.primary:hover:not(:disabled){background:#16543d!important}
+  .cr-btn.warn{background:#fef3c7!important;border-color:#f59e0b!important;color:#92400e!important}
+  .cr-btn.danger{background:#fff1f2!important;border-color:#fda4af!important;color:#b91c1c!important}
+  .cr-btn.danger:hover:not(:disabled){background:#fee2e2!important}
+  .cr-btn.danger-solid{background:#dc2626!important;border-color:#dc2626!important;color:#fff!important}
 
   /* Fullscreen Student Lock Bar */
-  .cr-lock-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border-radius:12px;background:#fff;border:1.5px solid #d8e5dc}
+  .cr-lock-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 12px;border-radius:13px;background:#fff;border:1.5px solid #d8e5dc;min-width:0}
   .cr-lock-bar.locked{background:#fef2f2;border-color:#f87171}
-  .cr-lock-info{display:flex;align-items:center;gap:9px;min-width:0}
+  .cr-lock-info{display:flex;align-items:center;gap:9px;min-width:0;flex:1}
   .cr-lock-info strong{display:block;font-size:14px;color:#143b2e}
   .cr-lock-bar.locked .cr-lock-info strong{color:#991b1b}
-  .cr-lock-info small{display:block;font-size:11.5px;color:#60776a}
-  .cr-switch{position:relative;width:54px;height:30px;border-radius:999px;border:0;background:#cbd5e1;cursor:pointer;padding:0;flex-shrink:0;transition:background .18s}
+  .cr-lock-info small{display:block;font-size:11.5px;color:#60776a;line-height:1.35;margin-top:2px}
+  .cr-switch{position:relative;width:52px!important;height:30px!important;min-width:52px!important;border-radius:999px!important;border:0!important;background:#cbd5e1!important;cursor:pointer;padding:0!important;flex-shrink:0;transition:background .18s}
   .cr-switch::after{content:'';position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;box-shadow:0 2px 5px rgba(0,0,0,.22);transition:transform .18s}
-  .cr-switch.on{background:#dc2626}
-  .cr-switch.on::after{transform:translateX(24px)}
-  .cr-switch.pending{background:#f59e0b}
+  .cr-switch.on{background:#dc2626!important}
+  .cr-switch.on::after{transform:translateX(22px)}
+  .cr-switch.pending{background:#f59e0b!important}
   .cr-switch:disabled{opacity:.5;cursor:default}
 
   /* Compact status bar & alerts */
-  .cr-strip{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 12px;border-radius:11px;background:#eef5f0;font-size:12px;color:#3c5a4c;font-weight:600}
+  .cr-strip{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;padding:8px 12px;border-radius:11px;background:#eef5f0;font-size:12px;color:#3c5a4c;font-weight:600;line-height:1.45}
   .cr-strip.ok{background:#ecfdf5;color:#166534}
   .cr-pending-bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;border-radius:11px;background:#fffbeb;border:1.5px solid #f59e0b;color:#92400e;font-size:12.5px;font-weight:700}
   .cr-pending-bar[hidden]{display:none}
   .cr-msg{font-size:12px;color:#3d6253;min-height:16px;padding:0 2px}
   .cr-msg.err{color:#b91c1c;font-weight:700}
 
-  .cr-events-box{background:#fff;border:1px solid #d8e5dc;border-radius:13px;padding:10px 12px}
-  .cr-events-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:6px;font-size:12.5px;font-weight:700;color:#4a6659}
+  .cr-events-box{background:#fff;border:1px solid #d8e5dc;border-radius:13px;padding:10px 12px;min-width:0}
+  .cr-events-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:7px;font-size:12.5px;font-weight:700;color:#4a6659}
   .cr-list{list-style:none;padding:0;margin:0;display:grid;gap:7px;max-height:210px;overflow-y:auto}
   .cr-item{border:1px solid #e0eae3;border-left:4px solid #f59e0b;border-radius:9px;padding:8px 10px;background:#fafcfa;font-size:12.5px}
   .cr-item.danger{border-left-color:#dc2626;background:#fef2f2}
   .cr-item.btn-hide{border-left-color:#ea580c;background:#fff7ed}
-  .cr-item-head{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:11.5px;color:#62786c;margin-bottom:3px}
-  .cr-del-btn{padding:1px 7px;border-radius:6px;border:1px solid #e2d4d4;background:#fff;color:#9f1239;font-size:11.5px;cursor:pointer}
+  .cr-item-head{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:11.5px;color:#62786c;margin-bottom:3px;flex-wrap:wrap}
+  .cr-del-btn{height:26px!important;padding:0 9px!important;border-radius:7px!important;border:1px solid #e2d4d4;background:#fff;color:#9f1239;font-size:12px!important;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
+  .cr-del-btn:hover:not(:disabled){background:#fff1f2}
 
   /* Tab 2: Remote Schedule & Settings */
-  .cr-sec-title{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13.5px;font-weight:800;color:#184a37}
-  .cr-rule-list{display:grid;gap:8px}
-  .cr-rule{background:#f7faf8;border:1px solid #dce6de;border-radius:11px;padding:9px 10px;display:grid;gap:7px}
-  .cr-rule-top{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-  .cr-rule input[type=text],.cr-rule select,.cr-rule input[type=time],.cr-cfg-grid input[type=time],.cr-cfg-grid input[type=number]{border:1px solid #c6d6cb;border-radius:7px;padding:5px 7px;font-size:13px;background:#fff;color:#17332d}
-  .cr-days{display:flex;gap:4px;flex-wrap:wrap;align-items:center}
-  .cr-day{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:7px;border:1px solid #cbd9ce;background:#fff;color:#4a6659;font-size:12px;font-weight:700;cursor:pointer;user-select:none}
+  .cr-sec-title{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;font-size:13.5px;font-weight:800;color:#184a37}
+  .cr-rule-list{display:grid;gap:9px;min-width:0}
+  .cr-rule{background:#f7faf8;border:1px solid #dce6de;border-radius:12px;padding:10px;display:grid;gap:8px;min-width:0}
+  .cr-rule-head{display:flex;align-items:center;gap:6px;min-width:0}
+  .cr-rule-time{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;min-width:0}
+  .cr-time-pair{display:inline-flex;align-items:center;gap:5px;flex-shrink:0}
+  .cr-time-pair span{color:#64748b;font-weight:700}
+  .cr-lock-check{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:700;color:#991b1b;cursor:pointer;white-space:nowrap;margin-left:auto}
+  .cr-rule input[type=text]{flex:1 1 80px;min-width:0;height:34px;border:1px solid #c6d6cb;border-radius:8px;padding:0 8px;font-size:13px;background:#fff;color:#17332d}
+  .cr-rule select{height:34px;border:1px solid #c6d6cb;border-radius:8px;padding:0 6px;font-size:13px;background:#fff;color:#17332d;flex:0 0 auto;width:auto}
+  .cr-rule input[type=time],.cr-cfg-grid input[type=time]{height:32px;border:1px solid #c6d6cb;border-radius:8px;padding:0 6px;font-size:13px;background:#fff;color:#17332d;width:90px;flex:0 0 auto;text-align:center}
+  .cr-days{display:grid;grid-template-columns:repeat(7,1fr);gap:5px;width:100%}
+  .cr-day{display:inline-flex;align-items:center;justify-content:center;height:29px;border-radius:8px;border:1px solid #cbd9ce;background:#fff;color:#4a6659;font-size:12px;font-weight:700;cursor:pointer;user-select:none}
   .cr-day.on{background:#1d6b4e;border-color:#1d6b4e;color:#fff}
-  .cr-toggle-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:5px 0;font-size:13px;color:#214739}
-  .cr-toggle-row label{display:inline-flex;align-items:center;gap:7px;cursor:pointer}
-  .cr-cfg-grid{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:12.5px;color:#486356}
-  .cr-actions-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
-  .cr-maint{background:#fffaf9;border:1px solid #f5c6c2;border-radius:13px;padding:11px 12px;display:grid;gap:8px}
+  .cr-toggle-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 0;font-size:13px;color:#214739}
+  .cr-toggle-row label{display:inline-flex;align-items:center;gap:8px;cursor:pointer;line-height:1.35}
+  .cr-cfg-grid{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:13px;color:#214739;padding:4px 0}
+  .cr-cfg-grid label{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+  .cr-actions-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;min-width:0}
+  .cr-cfg-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;width:100%;margin-top:4px}
+  .cr-cfg-actions .primary{grid-column:1 / -1;height:40px;font-size:14px!important}
+  .cr-maint{background:#fffaf9;border:1px solid #f5c6c2;border-radius:13px;padding:11px 12px;display:grid;gap:9px;min-width:0;width:100%;overflow:hidden}
+  .cr-maint .cr-actions-bar{display:grid;grid-template-columns:1fr;gap:8px;width:100%}
+  .cr-maint .cr-btn{width:100%;height:auto;min-height:38px!important;padding:9px 12px!important;white-space:normal;text-align:center;line-height:1.35}
 
-  .cr-toast-host{position:fixed;top:14px;right:14px;z-index:9999;display:grid;gap:8px;max-width:min(360px,calc(100vw - 28px));pointer-events:none}
+  .cr-toast-host{position:fixed;top:max(14px,env(safe-area-inset-top));right:14px;z-index:9999;display:grid;gap:8px;max-width:min(360px,calc(100vw - 28px));pointer-events:none}
   .cr-toast{pointer-events:auto;background:#173b2f;color:#fff;border-radius:12px;padding:11px 13px;box-shadow:0 10px 26px rgba(15,41,32,.28);cursor:pointer;font:13.5px/1.4 -apple-system,BlinkMacSystemFont,'PingFang SC',sans-serif;border-left:4px solid #f59e0b}
   .cr-toast.danger{border-left-color:#ef4444;background:#7f1d1d}
   .cr-toast.ok{border-left-color:#22c55e;background:#14532d}
@@ -3044,10 +3063,17 @@ SOFTWARE.
   .cr-toast small{display:block;opacity:.88;font-size:11.5px;margin-top:2px}
 
   @media(max-width:540px){
-   .cr-hero{grid-template-columns:126px minmax(0,1fr);gap:10px;padding:10px}
+   #cr-dialog{width:calc(100vw - 16px);max-width:420px;max-height:calc(100dvh - 20px - env(safe-area-inset-top) - env(safe-area-inset-bottom));border-radius:20px}
+   .cr-head{padding:12px 13px 9px;gap:8px}
+   .cr-title-wrap h2{font-size:15.5px}
+   .cr-body{padding:11px 12px max(18px,env(safe-area-inset-bottom));gap:10px}
+   .cr-hero{grid-template-columns:112px minmax(0,1fr);gap:10px;padding:10px}
    .cr-hero-title{font-size:14.5px}
-   .cr-win-row{flex-wrap:wrap}
-   .cr-win-btns{width:100%;justify-content:flex-end}
+   .cr-win-row{flex-direction:column;align-items:stretch;gap:8px;padding:10px}
+   .cr-win-name{justify-content:space-between;width:100%}
+   .cr-win-btns{display:grid;grid-template-columns:1.45fr 1fr;gap:8px;width:100%}
+   .cr-win-btns .cr-btn{width:100%;height:38px}
+   .cr-rule input[type=time],.cr-cfg-grid input[type=time]{width:84px;font-size:12.5px}
   }
  `;
  document.head.append(style);
@@ -3146,7 +3172,7 @@ SOFTWARE.
     <div id="cr-events-box" class="cr-events-box">
      <div class="cr-events-head">
       <span id="cr-events-title">异常与操作记录</span>
-      <button id="cr-clear" type="button" class="cr-btn danger" style="padding:3px 9px;font-size:12px">清空</button>
+      <button id="cr-clear" type="button" class="cr-del-btn">清空</button>
      </div>
      <ul id="cr-list" class="cr-list"></ul>
     </div>
@@ -3168,14 +3194,14 @@ SOFTWARE.
      <div class="cr-sec-title"><span>⚙️ 自动弹出与休眠</span></div>
      <div class="cr-toggle-row"><label><input type="checkbox" id="cr-cfg-popup-notice"> 发新公告时自动全屏弹出</label></div>
      <div class="cr-toggle-row"><label><input type="checkbox" id="cr-cfg-popup-em"> 开紧急通知时自动弹出值日表</label></div>
-     <div class="cr-toggle-row"><label><input type="checkbox" id="cr-cfg-lock-popup"> 自动弹出时同时开启全屏学生锁</label></div>
+     <div class="cr-toggle-row"><label><input type="checkbox" id="cr-cfg-lock-popup"> 定时自动弹出时同时开启全屏学生锁（发新公告不上锁）</label></div>
      <div class="cr-toggle-row"><label><input type="checkbox" id="cr-cfg-fallback"> 今日未发公告时显示云端兜底文字</label></div>
      <div class="cr-toggle-row"><label><input type="checkbox" id="cr-cfg-boot"> 开机自动静默启动</label></div>
      <div class="cr-cfg-grid">
       <label><input type="checkbox" id="cr-cfg-ah"> 夜间休眠</label>
       <label>活跃 <input type="time" id="cr-cfg-ah-start"> ~ <input type="time" id="cr-cfg-ah-end"></label>
      </div>
-     <div class="cr-actions-bar" style="margin-top:4px">
+     <div class="cr-cfg-actions">
       <button id="cr-cfg-save" type="button" class="cr-btn primary">💾 保存并下发到教室</button>
       <button id="cr-cfg-export" type="button" class="cr-btn">📤 导出设置</button>
       <button id="cr-cfg-import" type="button" class="cr-btn">📥 导入设置</button>
@@ -3191,7 +3217,7 @@ SOFTWARE.
      </div>
      <div id="cr-health-pills" class="cr-pills"></div>
      <div class="cr-actions-bar">
-      <button id="cr-maint-unlock" type="button" class="cr-btn warn">🔓 远程解锁维护（10分钟，解锁后可在教室一键删除）</button>
+      <button id="cr-maint-unlock" type="button" class="cr-btn warn">🔓 远程解锁维护（10分钟 · 可一键删除）</button>
       <button id="cr-maint-lock" type="button" class="cr-btn" hidden>🔒 立即复锁</button>
       <button id="cr-maint-quit" type="button" class="cr-btn danger">⏹ 远程退出教室程序</button>
      </div>
@@ -3205,7 +3231,7 @@ SOFTWARE.
  let latestStatus=null,busy=false,timer=null,activeTab='remote';
  let remoteCfg=null,remoteCfgRev=null,cfgLoaded=false,cfgBusy=false;
  let pendingCmd=null,cmdPollTimers=[];
- let geClient=null,geKey='',geConnected=false,geSeenIds=new Set(),geBellTimer=null;
+ let geClient=null,geKey='',geConnected=false,geHadOnce=false,geSeenIds=new Set(),geBellTimer=null;
 
  function connectTeacherRealtime(info){
   if(!info||!info.host||!info.subscribeKey||!info.channel||!info.classId)return;
@@ -3233,7 +3259,7 @@ SOFTWARE.
        clearTimeout(geBellTimer);
        geBellTimer=setTimeout(()=>{if(cloud.ready())fetchStatus(false);},180);
       },
-      onSuccess:()=>{geConnected=true;if(dialog.open)renderRemoteTab();},
+      onSuccess:()=>{const wasReconn=!geConnected&&geHadOnce;geConnected=true;geHadOnce=true;if(dialog.open)renderRemoteTab();if(wasReconn&&cloud.ready())fetchStatus(false);},
       onFailed:()=>{geConnected=false;}
      });
     },
@@ -3527,17 +3553,17 @@ SOFTWARE.
   (remoteCfg.schedules||[]).forEach((rule,idx)=>{
    const div=document.createElement('div');div.className='cr-rule';
    div.innerHTML=`
-    <div class="cr-rule-top">
+    <div class="cr-rule-head">
      <input type="checkbox" class="r-en" title="启用">
-     <input type="text" class="r-name" style="width:118px;flex:1;min-width:90px" placeholder="时段名称">
+     <input type="text" class="r-name" placeholder="时段名称">
      <select class="r-target"><option value="notice">📋 公告板</option><option value="duty">🧹 值日表</option></select>
-     <input type="time" class="r-open"><span>~</span><input type="time" class="r-close">
      <button type="button" class="cr-del-btn r-del">删</button>
     </div>
-    <div class="cr-rule-top" style="justify-content:space-between">
-     <div class="cr-days"></div>
-     <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;font-weight:700;color:#991b1b;cursor:pointer"><input type="checkbox" class="r-lock"> 🔒 自动全屏锁</label>
+    <div class="cr-rule-time">
+     <div class="cr-time-pair"><input type="time" class="r-open"><span>~</span><input type="time" class="r-close"></div>
+     <label class="cr-lock-check"><input type="checkbox" class="r-lock"> 🔒 自动锁</label>
     </div>
+    <div class="cr-days"></div>
    `;
    div.querySelector('.r-en').checked=rule.enabled!==false;
    div.querySelector('.r-name').value=rule.name||'';
@@ -3592,7 +3618,7 @@ SOFTWARE.
    schema:'classroom-remote-config-v1',
    syncIntervalMs:prev.syncIntervalMs||15000,
    fastIntervalMs:prev.fastIntervalMs||15000,
-   sleepIntervalMs:prev.sleepIntervalMs||1800000,
+   sleepIntervalMs:prev.sleepIntervalMs||180000,
    dutyPrefetchDays:prev.dutyPrefetchDays||7,
    activeHours:{
     enabled:el('cr-cfg-ah').checked,
@@ -3854,6 +3880,7 @@ SOFTWARE.
  function schedule(){clearInterval(timer);if(!cloud.ready())return;timer=setInterval(()=>{if(!document.hidden&&cloud.ready())fetchStatus(false);},POLL_MS);}
  window.addEventListener('duty-cloud-config',()=>{clearCmdTimers();pendingCmd=null;latestStatus=null;cfgLoaded=false;updateTopButton();schedule();if(cloud.ready())fetchStatus(false);});
  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&cloud.ready())fetchStatus(false);});
+ window.addEventListener('online',()=>{if(cloud.ready())fetchStatus(false);});
  updateTopButton();schedule();if(cloud.ready())fetchStatus(false);
 })();
 
