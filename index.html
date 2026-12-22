@@ -3710,16 +3710,27 @@ SOFTWARE.
   try{
    const res=await cloud.request({action:'classroom-window-cmd',target,command});
    const cmdMs=res?.command?.createdAt?Date.parse(res.command.createdAt):Date.now();
-   if(pendingCmd)pendingCmd.sentAtMs=Number.isFinite(cmdMs)?cmdMs:Date.now();
-   el('cr-msg').textContent='⏳ 已下发「'+label+'」，等待教室回执（约 3~15 秒）…';
-   for(const delay of [2500,6000,12000,20000,32000]){
+   if(pendingCmd){
+    pendingCmd.sentAtMs=Number.isFinite(cmdMs)?cmdMs:Date.now();
+    pendingCmd.desiredSeq=Number(res?.desiredState?.seq)||0;
+   }
+   el('cr-msg').textContent='⏳ 已下发「'+label+'」，等待教室回执（约 1~5 秒）…';
+   for(const delay of [1500,4000,9000,18000,30000]){
     cmdPollTimers.push(setTimeout(()=>{if(pendingCmd)fetchStatus(false);},delay));
    }
    cmdPollTimers.push(setTimeout(()=>{
     if(!pendingCmd)return;
+    const seq=pendingCmd.desiredSeq||0;
     pendingCmd=null;
+    const acked=Number(latestStatus?.ackedDesiredSeq)||0;
+    const st=latestStatus?evaluateState(latestStatus):null;
     el('cr-msg').className='cr-msg err';
-    el('cr-msg').textContent='⚠️ 暂未收到教室回执（教室可能离线或休眠），可稍后点右上角刷新';
+    if(st&&!st.isOffline&&seq>0&&acked>=seq){
+     const curTop=st.topWindow==='notice'?'公告板':(st.topWindow==='duty'?'值日表':'无窗口');
+     el('cr-msg').textContent='⚠️ 教室已收到指令，但当前最前仍为「'+curTop+'」，请点右上角刷新核对或升级教室端 EXE';
+    }else{
+     el('cr-msg').textContent='⚠️ 暂未收到教室回执（教室可能离线或休眠），可稍后点右上角刷新';
+    }
     renderRemoteTab();
    },38000));
   }catch(err){
@@ -3805,7 +3816,9 @@ SOFTWARE.
  el('cr-close-duty').onclick=()=>sendCommand('duty','close','关闭值日表');
  el('cr-lock-switch').onclick=()=>{
   const locked=latestStatus?.studentLock===true;
-  sendCommand('system',locked?'unlock':'lock',locked?'解除全屏学生锁':'开启全屏学生锁');
+  const hasOpen=Array.isArray(latestStatus?.activeWindows)&&latestStatus.activeWindows.length>0;
+  const lockTarget=(!locked&&!hasOpen)?'duty':'system';
+  sendCommand(lockTarget,locked?'unlock':'lock',locked?'解除全屏学生锁':'开启全屏学生锁');
  };
  el('cr-clear').onclick=clearAllEvents;
  el('cr-pending-cancel').onclick=async()=>{
