@@ -763,7 +763,15 @@ function assign(id,names){
   assignTemporary(id,names);return;
  }if(names.some(reviewed)){tell('该人员或岗位已有完成记录，请通过“更正验收”修改；其他待办可正常调整');return;}names=[...new Set(names)].filter(manualAvailable);if(!names.length){tell('先点选姓名，再点岗位；也可以直接拖入');return;}const job=JOBS.find(j=>j.id===id),target=state.jobs[id],incoming=names.filter(n=>!target.includes(n));if(!incoming.length){tell('所选人员已经在这个岗位');return;}if(incoming.some(n=>!canEnterManual(n,id))){tell('无法放置：男厕所限男生，宿舍限本宿舍成员');return;}if(incoming.length>job.cap){tell(`选中${incoming.length}人，这个岗位只容纳${job.cap}人，请减少选择`);return;}const free=job.cap-target.length;
 if(incoming.length>free){if(incoming.length===1&&job.cap===1&&target.length===1)return swapInto(incoming[0],target[0],id);return tell('请拖到要替换的学生卡片上');}
-else{record();for(const n of incoming){const source=jobFor(n);if(source)state.jobs[source.id]=state.jobs[source.id].filter(x=>x!==n);}state.jobs[id].push(...incoming);}window.DutyIssues?.markManual(id,incoming);selected.clear();state.published=false;render();tell(`已放置到${job.label}`);}
+record();
+for(const n of incoming){
+ const source=jobFor(n);
+ if(!source)continue;
+ window.DutyPersonProperties.moveRework(n,[source],job);
+ state.jobs[source.id]=state.jobs[source.id].filter(x=>x!==n);
+}
+state.jobs[id].push(...incoming);
+window.DutyIssues?.markManual(id,incoming);selected.clear();state.published=false;render();tell(`已放置到${job.label}`);}
 function swapInto(incoming,outgoing,targetId){
  if(Object.keys(inspectionDraft).length||window.DutyCounts?.isBusy())return tell('请先保存或取消验收修改');
  if(incoming===outgoing)return;
@@ -781,6 +789,8 @@ function swapInto(incoming,outgoing,targetId){
  if(source?.id===target.id){
   state.jobs[target.id]=state.jobs[target.id].map(n=>n===outgoing?incoming:n===incoming?outgoing:n);
  }else{
+  if(source)window.DutyPersonProperties.moveRework(incoming,[source],target);
+  if(exchange)window.DutyPersonProperties.moveRework(outgoing,[target],source);
   state.jobs[target.id]=state.jobs[target.id].map(n=>n===outgoing?incoming:n);
   if(source)state.jobs[source.id]=exchange?state.jobs[source.id].map(n=>n===incoming?outgoing:n):state.jobs[source.id].filter(n=>n!==incoming);
  }
@@ -1048,8 +1058,10 @@ function markPendingRework(){
   for(const job of JOBS){
     for(const name of state.jobs[job.id]||[]){
       if(pending.has(name)&&!state.done.includes(name)){
-        state.reworkNames[name]=job.id;
+        // Only the ordinary assignment owns the per-name key. Concurrent seats
+        // carry their own flags, regardless of the order in which they render.
         if(job.temporary)job.reworkPeople=[...new Set([...(job.reworkPeople||[]),name])];
+        else state.reworkNames[name]=job.id;
       }
     }
   }
@@ -1176,7 +1188,10 @@ function assignTemporary(id,[name],outgoing=null){
   record();
   const index=outgoing?state.jobs[id].indexOf(outgoing):state.jobs[id].length;
   if(outgoing)detachPerson(id,outgoing);
-  if(transfer)for(const source of sources)detachPerson(source.id,name);
+  if(transfer){
+   window.DutyPersonProperties.moveRework(name,sources,job);
+   for(const source of sources)detachPerson(source.id,name);
+  }
   else if(sources.length){
    const def=tempDefinition(id);
    def.overlapNames=[...new Set([...(def.overlapNames||[]),name])];
@@ -1549,6 +1564,17 @@ $('search').setAttribute('aria-label','搜索学生姓名');$('date').setAttribu
   return label;
  }
  const held=heldRework;heldRework=id=>[...new Set([...held(id),...names(id).filter(n=>person(id,n)==='redo'&&personPresent(n))])];
+ const planLabels={pass:'✓ 合格',redo:'需重做',excused:'已请假',pending:'待验收',draft:'未保存'};
+ function planResult(chip,mixed){
+  const state=chip.dataset.reviewState;
+  if(!mixed&&state==='pending')return;
+  const name=chip.querySelector('.person-details strong');
+  if(!name)return;
+  const line=document.createElement('span'),badge=document.createElement('span');
+  line.className='plan-name-line';badge.className='plan-result';
+  badge.textContent=planLabels[state];
+  name.before(line);line.append(name,badge);
+ }
  const baseRender=render;
  render=function(){
   baseRender();
@@ -1556,9 +1582,11 @@ $('search').setAttribute('aria-label','搜索学生姓名');$('date').setAttribu
    const id=card.dataset.job;
    // The room outline must not suggest a successful save while editing.
    if(inspectionDraft[id])card.classList.remove('passed','needs-redo');
+   const mixed=inspectionStatus(id)==='mixed';
    for(const chip of card.querySelectorAll('.person-card')){
     const n=chip.dataset.name,unit=document.createElement('div');unit.className='student-assignment';
     chip.before(unit);unit.append(chip,reviewControl(id,n,chip));
+    if(!card.classList.contains('accepted-job'))planResult(chip,mixed);
    }
   }
   for(const item of document.querySelectorAll('#completed-records .completion-row')){
@@ -1576,9 +1604,18 @@ $('search').setAttribute('aria-label','搜索学生姓名');$('date').setAttribu
  #areas [data-review-state=redo]{--review-border:#cd5353;--review-ink:#a02b2b;--review-bg:#fff3f2}
  #areas [data-review-state=draft]{--review-border:#c98216;--review-ink:#88520a;--review-bg:#fff8e7}
  #areas [data-review-state=excused]{--review-border:#8693a4;--review-ink:#495767;--review-bg:#f2f4f7}
+ #areas .plan-name-line{display:flex;align-items:center;flex-wrap:wrap;gap:3px 6px}
+ #areas .plan-result{display:none}
+ @media screen{
+ body:not(.reviewing) #areas .plan-result{
+  display:inline-block;padding:2px 6px;border-radius:5px;font-size:12px;line-height:1.35;
+  font-weight:700;white-space:nowrap;background:var(--review-ink,#52616a);color:#fff
+ }
+ body:not(.reviewing):not(.duty-region-mode) #areas .job:not(.accepted-job) .person-card.chip[data-review-state]:not([data-review-state=pending]),
  body:is(.reviewing,[data-mobile-view=review]) #areas :is(.person-card.chip,.completed-person)[data-review-state]:not([data-review-state=pending]){
   border-color:var(--review-border)!important;box-shadow:inset 0 0 0 1px var(--review-border);
   background:var(--review-bg)!important;filter:none;opacity:1
+ }
  }
  #areas .student-review[data-review-state]:not([data-review-state=pending])>span{
   color:var(--review-ink);font-weight:700;font-size:12px;white-space:nowrap
@@ -2158,9 +2195,41 @@ function dutyPersonRework(job,name,rework=state.reworkNames){
   // New members are placed directly by dragging into the job; replacement stays available above.
   save.onclick=()=>{if(store())dialog.close();};if(!dialog.open)dialog.showModal();
  }
+ // Snapshot before changing the roster. An empty reason is still a rework assignment.
+ function reworkInfo(name,sources){
+  const marked=sources.filter(j=>dutyPersonRework(j,name));
+  if(!marked.length)return null;
+  const reasons=[...new Set(marked.map(j=>state.reworkReasons?.[j.id]?.[name]).filter(Boolean))];
+  return {reason:reasons.join(' · ')};
+ }
+ function putRework(name,target,info){
+  if(!info)return;
+  if(target.temporary){
+   for(const list of [[target],...defs()])for(const def of list||[])if(def.id===target.id)
+    def.reworkPeople=[...new Set([...(def.reworkPeople||[]),name])];
+  }else (state.reworkNames||={})[name]=target.id;
+  if(info.reason)((state.reworkReasons||={})[target.id]||={})[name]=info.reason;
+ }
+ // Moving a seat also moves its issue ticket. A new concurrent seat never copies that ticket.
+ function moveRework(name,sources,target){
+  const moved=sources.filter(j=>j.id!==target.id&&dutyPersonRework(j,name));
+  if(!moved.length)return;
+  const ids=new Set(moved.map(j=>j.id));
+  const info=reworkInfo(name,moved);
+  for(const list of defs())for(const def of list||[]){
+   // Cloud imports infer an all-rework job from its original occupants' notes.
+   // Keep explicit whole-job settings, but don't give replacements an inferred flag.
+   if(ids.has(def.id)&&def.cloudNotes&&!state.jobKinds?.[def.id]&&def.completionKind==='rework'&&
+      (def.temporary?def.reworkPeople?.includes(name):state.reworkNames?.[name]===def.id))def.completionKind='normal';
+  }
+  putRework(name,target,info);
+  for(const entry of state.issuePlacements||[])if(entry.name===name&&ids.has(entry.id)){
+   entry.id=target.id;entry.temporary=!!target.temporary;
+  }
+ }
  const baseRender=render;
  render=function(){
-  // A flag belongs to this assignment and must not leak into a new position.
+  // Explicit moves transfer personal data first. Discard orphaned data on removal.
   for(const [n,id] of Object.entries(state.reworkNames||{}))if(!assigned(id).includes(n))delete state.reworkNames[n];
   for(const list of defs())for(const d of list||[])if(d.reworkPeople)d.reworkPeople=d.reworkPeople.filter(n=>assigned(d.id).includes(n));
   for(const [id,reasons] of Object.entries(state.reworkReasons||{})){
@@ -2174,7 +2243,7 @@ function dutyPersonRework(job,name,rework=state.reworkNames){
   }
  };
  const style=document.createElement('style');style.textContent='.assignment-options{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.assignment-options button{margin:0;font-size:14px}.assignment-options [aria-pressed=true]{background:#fff0d5;color:#80541a}.job.auto-blocked{background:#fff0f0!important;border:2px solid #dc4545!important;box-shadow:0 0 0 1px #dc45451a}.job.auto-blocked .slot{background:#fff8f8;border-color:#e6a2a2}.job.auto-blocked .auto-blocked-label{color:#ba2424;font-weight:700}.auto-blocked-label{display:block;color:#ba2424;font-size:12px;margin:6px 0}.assignment-open,.mobile-pick{font-size:24px!important;line-height:1;min-width:42px}.assignment-open{min-height:40px;font-size:13px;flex-shrink:0}.job .job-title{align-items:center;min-height:26px}.job .job-title .assignment-open,.job .job-title .mobile-pick{display:inline-flex;align-items:center;justify-content:center;width:28px!important;min-width:28px!important;height:26px!important;min-height:26px!important;padding:0!important;font-size:20px!important;line-height:1!important;flex:0 0 28px!important;align-self:center;border-radius:7px}.job .job-title>span{margin-left:auto;align-self:center}.job .job-title>.job-label-text{margin-left:0;min-width:0;max-width:100%}.person-kind-status{display:block;color:#9b4a16;font-size:12px;font-weight:700}.assignment-dialog{max-width:560px}.assignment-person{padding:12px 0;border-bottom:1px solid #dce4dc}.assignment-dialog .assignment-person label{margin:0;gap:10px}.assignment-actions{display:flex;gap:6px;justify-content:flex-end}.assignment-dialog .assignment-actions button{margin:6px 0 0;padding:5px 12px;min-height:36px}.assignment-choose{display:flex;gap:8px;align-items:center;margin-top:10px}.assignment-choose select{flex:1;min-width:0;max-width:100%}.assignment-dialog .assignment-choose button{margin:0;white-space:nowrap}.assignment-bulk{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.assignment-dialog .assignment-bulk button{margin:0;padding:6px 10px;font-size:13px}.assignment-bulk span{font-size:13px;color:#667b6d}.assignment-bulk[hidden]{display:none}';document.head.append(style);
- window.DutyPersonProperties={open,apply};render();
+ window.DutyPersonProperties={open,apply,moveRework,reworkInfo,putRework};render();
 })();
 
 // Consistent top-right close controls and compact, aligned small-window layouts.
@@ -3208,6 +3277,7 @@ function dutyPersonRework(job,name,rework=state.reworkNames){
    $('filter').value='ready';document.body.classList.remove('paste-open');
   }
   render();
+  window.DutyRotation?.refreshRotation?.();
   if(options.silent){
    tell('已自动同步最新去向 · 在班 '+present[1]+' 人 · 请假 '+absence.length+' 人'+(onJobs?'（岗位上有 '+onJobs+' 人请假，已黑白标注）':''));
   }else{
@@ -3449,7 +3519,7 @@ function dutyPersonRework(job,name,rework=state.reworkNames){
  }
  // The forecast advances from the last ordinary seat. The previous group
  // becomes eligible again once today's group takes over.
- function rotationRoom(room,skips){
+ function rotationRoom(room){
   const id='dorm:'+room,{order,next,sourceDate,sourceNames}=sequenceContext(room);
   const today=state.jobs[id]||[];
   const regular=today.filter(n=>order.includes(n)&&!sequenceRework(state,id,n));
@@ -3467,12 +3537,15 @@ function dutyPersonRework(job,name,rework=state.reworkNames){
   add(head,'span',sourceDate?'上次 '+sourceDate.slice(5):'首次起排');
   const list=add(section,'ol','','rotation-list');
   if(!order.length)add(section,'p','尚未导入本舍成员');
-  // Only one label per seat. Current duties and the forecast take priority over history.
+  // The full roster shows availability even before allocation. skipped() counts consumed turns only.
   function status(name){
+   if(state.absent.includes(name)){
+    const other=regular.includes(name)?'已排':today.includes(name)?'返工':state.paused.includes(name)?'暂停':'';
+    return ['skipped',other?'请假·'+other:'请假'];
+   }
    if(regular.includes(name))return ['current','今天'];
    if(today.includes(name))return ['redo','返工'];
    if(state.paused.includes(name))return ['paused','暂停'];
-   if(skips.some(x=>x.room===room&&x.name===name))return ['skipped','请假'];
    if(forecast.includes(name))return ['forecast','下次'];
    if(sourceNames.includes(name))return ['previous','上次'];
    return [];
@@ -3501,10 +3574,14 @@ function dutyPersonRework(job,name,rework=state.reworkNames){
    dialog.querySelector('button').onclick=()=>dialog.close();
    document.body.append(dialog);
   }
-  const rooms=new Set([...dormRooms(),...JOBS].map(j=>j.room).filter(Boolean)),skips=skipped();
+  dialog.showModal();refreshRotation();dialog.scrollTop=0;
+ }
+ function refreshRotation(){
+  const dialog=$('dormRotation');
+  if(!dialog?.open)return;
+  const rooms=new Set([...dormRooms(),...JOBS].map(j=>j.room).filter(Boolean));
   dialog.querySelector('p').textContent=state.date.slice(5)+' · 绿底为今天值日，请假自动跳过';
-  dialog.querySelector('.rotation-rooms').replaceChildren(...[...rooms].map(room=>rotationRoom(room,skips)));
-  dialog.showModal();dialog.scrollTop=0;
+  dialog.querySelector('.rotation-rooms').replaceChildren(...[...rooms].map(rotationRoom));
  }
  function roomOrder(job,names){
   const {order,next,sourceNames}=sequenceContext(job.room);
@@ -3652,7 +3729,7 @@ function dutyPersonRework(job,name,rework=state.reworkNames){
  window.automatic=()=>checkedAllocate(false);
  $('auto').onclick=()=>checkedAllocate(false,true);
  fillButton.onclick=()=>checkedAllocate(true);
- window.DutyRotation={applyDormCarryovers,roomOrder,preparePool,poolCard,settle,restoreSettled,skipped,published,check,sequenceContext,sequenceOrder,showRotation};
+ window.DutyRotation={applyDormCarryovers,roomOrder,preparePool,poolCard,settle,restoreSettled,skipped,published,check,sequenceContext,sequenceOrder,showRotation,refreshRotation};
  render();
 })();
 
