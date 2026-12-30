@@ -835,7 +835,7 @@ function finishDrag(){
 }
 document.addEventListener('drop',finishDrag);
 $('returnTarget').ondragover=e=>{e.preventDefault();$('returnTarget').classList.add('over');};$('returnTarget').ondragleave=()=>$('returnTarget').classList.remove('over');$('returnTarget').ondrop=e=>{e.preventDefault();$('returnTarget').classList.remove('over');removeNames(dragNames);};
-$(MOBILE?'complete':'finishMain').onclick=()=>{const ids=JOBS.filter(j=>state.jobs[j.id].length&&draftInspectionStatus(j.id)!=='redo').map(j=>j.id);if(!ids.length)return tell('没有可选择的岗位');inspectJobs(ids,'pass');};$('cancelInspection').onclick=()=>{inspectionDraft={};render();tell('已取消修改，恢复上次保存的验收结果');};$(MOBILE?'undo':'undoMain').onclick=()=>{if(!history.length||window.DutyCounts?.isBusy())return;if(Object.keys(inspectionDraft).length)return tell('请先保存或取消验收修改');inspectionDraft={};const {publishedPlans,committedIssues}=state;state=JSON.parse(history.pop());if(publishedPlans)state.publishedPlans=publishedPlans;if(committedIssues)state.committedIssues=committedIssues;NAMES=state.students.map(s=>s.name);selected.clear();render();tell('已撤销上一步');};$('reset').onclick=()=>{if(!confirm('清空本机学生库、安排和完成记录？'))return;record();state=initial();photoCache={};persistPhotos({}).catch(()=>tell('照片清理失败，请重试'));NAMES=state.students.map(s=>s.name);selected.clear();$('filter').value='ready';$('search').value='';render();};$('date').onchange=()=>{if(Object.keys(inspectionDraft).length&&!confirm('验收修改尚未保存，放弃修改并切换日期？')){$('date').value=state.date;return;}if(!$('date').value){$('date').value=state.date;return;}record();archiveDay();loadDay($('date').value);selected.clear();render();};
+$(MOBILE?'complete':'finishMain').onclick=()=>{const ids=JOBS.filter(j=>state.jobs[j.id].length&&draftInspectionStatus(j.id)!=='redo').map(j=>j.id);if(!ids.length)return tell('没有可选择的岗位');inspectJobs(ids,'pass');};$('cancelInspection').onclick=()=>{inspectionDraft={};render();tell('已取消修改，恢复上次保存的验收结果');};$(MOBILE?'undo':'undoMain').onclick=()=>{if(!history.length||window.DutyCounts?.isBusy())return;if(Object.keys(inspectionDraft).length)return tell('请先保存或取消验收修改');inspectionDraft={};const {publishedPlans,committedIssues,dutyTemplates,dutyTemplateDeletes,dutyTemplateSpace}=state;state=JSON.parse(history.pop());Object.assign(state,{dutyTemplates,dutyTemplateDeletes,dutyTemplateSpace});if(publishedPlans)state.publishedPlans=publishedPlans;if(committedIssues)state.committedIssues=committedIssues;NAMES=state.students.map(s=>s.name);selected.clear();render();tell('已撤销上一步');};$('reset').onclick=()=>{if(!confirm('清空本机学生库、安排和完成记录？'))return;record();state=initial();photoCache={};persistPhotos({}).catch(()=>tell('照片清理失败，请重试'));NAMES=state.students.map(s=>s.name);selected.clear();$('filter').value='ready';$('search').value='';render();};$('date').onchange=()=>{if(Object.keys(inspectionDraft).length&&!confirm('验收修改尚未保存，放弃修改并切换日期？')){$('date').value=state.date;return;}if(!$('date').value){$('date').value=state.date;return;}record();archiveDay();loadDay($('date').value);selected.clear();render();};
 function announcementPayload(){
  // Only the explicit per-seat reason goes to students. Teacher explanations stay separate.
  function note(job,name){
@@ -1254,6 +1254,60 @@ $('savePause').onclick=()=>{
 
 </script>
 <script>document.body.dataset.dutyCloudRole="manager";
+// Shared by the standalone managers and duty-sync. Only layout fields go on the wire.
+function cleanDutyTemplate(source){
+ const requireField=(valid,message='值日模板格式错误')=>{if(!valid)throw Error(message);};
+ function text(value,max){
+  requireField(typeof value==='string'&&value.trim()&&value.trim().length<=max,'模板文字为空或过长');
+  return value.trim();
+ }
+ function list(value,max){
+  requireField(Array.isArray(value)&&value.length<=max,'模板项目过多或格式错误');
+  return value;
+ }
+ function capacity(n){
+  requireField(Number.isInteger(n)&&n>=1&&n<=20,'模板岗位人数应在 1 到 20 之间');
+  return n;
+ }
+ function custom(t){
+  return {label:text(t?.label,120),cap:capacity(t.cap),maleOnly:t.maleOnly===true,blocked:t.blocked===true};
+ }
+ function roles(values){return list(values,20).map(v=>text(v,200));}
+ function rooms(values,convert){
+  requireField(values&&typeof values==='object'&&!Array.isArray(values));
+  return Object.fromEntries(list(Object.entries(values),100).map(([room,v])=>{
+   requireField(room===text(room,60)&&!(room in Object.prototype)&&!/[.$\u0000]/.test(room),'宿舍名称格式错误');
+   return [room,convert(v)];
+  }));
+ }
+ requireField(typeof source?.id==='string'&&/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(source.id));
+ const name=text(source.name,40);
+ requireField(!['大扫除 + 2号值日区','日常值日（标准）'].includes(name),'请换一个模板名称');
+ requireField(typeof source.deep==='boolean'&&typeof source.zone2==='boolean');
+ const areaTitles={},areas={},ids=new Set();
+ for(const key of ['教室与走廊','1号卫生区','2号卫生区','宿舍值日','临时劳动','卫生区']){
+  if(source.areaTitles?.[key])areaTitles[key]=text(source.areaTitles[key],40);
+ }
+ for(const area of ['classroom','zone1','zone2']){
+  areas[area]=list(source.areas?.[area],100).map(t=>{
+   requireField(typeof t?.id==='string'&&/^[a-z0-9][a-z0-9:_-]{0,110}$/i.test(t.id)&&
+    !(t.id in Object.prototype)&&!t.id.startsWith('dorm:')&&!ids.has(t.id)&&t.area===area&&
+    ['daily','deep'].includes(t.mode),'模板岗位编号或区域错误');
+   ids.add(t.id);
+   return {id:t.id,area,label:text(t.label,120),count:capacity(t.count),mode:t.mode,
+    maleOnly:t.maleOnly===true,blocked:t.blocked===true};
+  });
+ }
+ const customAreas=list(source.customAreas||[],50).map(a=>{
+  requireField(a?.kind==='normal'&&a.tasks?.length,'自定义区域格式错误');
+  return {name:text(a.name,60),kind:'normal',tasks:list(a.tasks,100).map(custom)};
+ });
+ return {id:source.id,name,preset:false,deep:source.deep,zone2:source.zone2,areaTitles,areas,customAreas,
+  customJobs:list(source.customJobs||[],100).map(custom),dormCap:source.deep?3:2,
+  dormCaps:rooms(source.dormCaps||{},capacity),
+  dormRoles:{default:roles(source.dormRoles?.default),byRoom:rooms(source.dormRoles?.byRoom||{},roles)}};
+}
+if(typeof module!=='undefined'&&module.exports)module.exports=cleanDutyTemplate;
 // Shared by both standalone managers and the board. No embedded endpoint or credentials.
 (function(){
  'use strict';
@@ -2341,6 +2395,163 @@ function dutyPersonRework(job,name,rework=state.reworkNames){
  `;document.head.append(style);
 })();
 
+// A template is either a clean server revision or an explicit local change.
+// Missing local items never mean "delete" (e.g. after a reset or backup restore).
+function createDutyTemplateSync(options){
+ 'use strict';
+ const {list,refresh,status,button,dialog}=options;
+ const cloud=window.DutyCloud;
+ const dirty=t=>!t.revision||t.pending;
+ let running=false,again=false,notice='',retryTimer;
+ const deletions=()=>state.dutyTemplateDeletes||{};
+ const pending=()=>list().some(dirty)||Object.keys(deletions()).length>0;
+ const message=(text,error=false)=>{
+  status.textContent=text;
+  status.classList.toggle('is-error',error);
+  button.textContent=!cloud.ready()?'连接云端':running?'同步中…':error?'重试':'立即同步';
+  button.disabled=running;
+ };
+ function persist(){
+  save();
+  if(dialog.open)refresh();
+ }
+ // Keep pending changes with their original endpoint, including across reconnects.
+ // The private URL and credential must not enter the manager backup.
+ async function selectLibrary(){
+  const url=cloud.getConfig().url;
+  const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(url));
+  if(cloud.getConfig().url!==url)throw Error('连接已切换');
+  const space=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,'0')).join('');
+  if(space===state.dutyTemplateSpace)return;
+  const shelf=id=>KEY+'-templates-'+id;
+  if(state.dutyTemplateSpace){
+   localStorage.setItem(shelf(state.dutyTemplateSpace),JSON.stringify({templates:list(),deletes:deletions()}));
+   const cached=JSON.parse(localStorage.getItem(shelf(space))||'{}');
+   state.dutyTemplates=cached.templates||[];
+   state.dutyTemplateDeletes=cached.deletes||{};
+  }
+  state.dutyTemplateSpace=space;
+  persist();
+ }
+ function fromServer(t){
+  if(!/^[a-f0-9]{32}$/.test(t?.revision||''))throw Error('云端版本无效');
+  return {...cleanDutyTemplate(t),revision:t.revision,updatedAt:t.updatedAt};
+ }
+ function sameLayout(item,current){
+  try{return JSON.stringify(cleanDutyTemplate(item))===JSON.stringify(cleanDutyTemplate(current));}
+  catch{return false;} // Keep invalid legacy layouts locally for correction.
+ }
+ function reconcile(remote){
+  const byId=new Map(remote.map(t=>[t.id,t]));
+  const removed=deletions();
+  for(const [id,revision] of Object.entries(removed)){
+   const current=byId.get(id);
+   if(current&&current.revision===revision)byId.delete(id);
+   else{
+    if(current)notice='另一设备已更新，保留了云端版本';
+    delete removed[id];
+   }
+  }
+  const edits=list().filter(dirty);
+  const names=new Set([...byId.values(),...edits].map(t=>t.name));
+  const next=[];
+  for(let item of edits){
+   const current=byId.get(item.id);
+   if(current&&sameLayout(item,current))continue;
+   const stale=(item.revision||null)!==(current?.revision||null);
+   const duplicate=[...byId.values()].some(t=>t.id!==item.id&&t.name===item.name);
+   if(stale||duplicate){
+    let name,n=1;
+    do{
+     const suffix='（副本'+(n===1?'':n)+'）';
+     name=Array.from(item.name).slice(0,40-suffix.length).join('');
+     while(name.length+suffix.length>40)name=Array.from(name).slice(0,-1).join('');
+     name+=suffix;n++;
+    }while(names.has(name));
+    names.add(name);
+    item={...item,id:crypto.randomUUID(),name,revision:null,pending:true};
+    notice='有同名或同时修改的模板，本机修改已另存为副本';
+   }else byId.delete(item.id);
+   next.push(item);
+  }
+  state.dutyTemplates=[...next,...byId.values()];
+  persist();
+ }
+ async function exchange(){
+  const config=cloud.getConfig(),space=state.dutyTemplateSpace;
+  const active=()=>cloud.ready()&&cloud.getConfig().url===config.url&&cloud.getConfig().token===config.token&&state.dutyTemplateSpace===space;
+  async function request(action,data={}){
+   if(!active())throw Error('连接已切换');
+   const result=await cloud.request({action:'duty-templates-'+action,...data},config);
+   if(!active())throw Error('连接已切换');
+   return result;
+  }
+  const result=await request('read');
+  if(!Array.isArray(result.templates))throw Error('未读到模板列表');
+  reconcile(result.templates.map(fromServer));
+  for(const [id,expectedRevision] of Object.entries(deletions())){
+   await request('delete',{id,expectedRevision});
+   delete deletions()[id];
+   persist();
+  }
+  let invalid;
+  for(const item of list().filter(dirty)){
+   if(!list().includes(item))continue;
+   let template;
+   try{template=cleanDutyTemplate(item);}
+   catch(e){invalid=Error('「'+item.name+'」'+e.message);continue;}
+   const result=await request('save',{template,expectedRevision:item.revision||null});
+   const saved=fromServer(result.template);
+   // A second edit or deletion can happen while the first save is in flight.
+   const current=list().find(t=>t.id===item.id);
+   if(current===item)list()[list().indexOf(item)]=saved;
+   else if(current)current.revision=saved.revision;
+   else if(Object.hasOwn(deletions(),item.id))deletions()[item.id]=saved.revision;
+   persist();
+  }
+  if(invalid)throw invalid;
+ }
+ async function sync(){
+  if(running){again=true;return;}
+  clearTimeout(retryTimer);
+  if(!cloud.ready())return message('当前仅使用本机模板，连接教师端后自动同步');
+  running=true;
+  message('正在同步值日模板…');
+  let error;
+  try{
+   await selectLibrary();
+   for(let i=0;;i++){
+    try{await exchange();break;}
+    catch(e){if(e.status!==409||i>=2)throw e;}
+   }
+  }catch(e){error=e;}
+  finally{running=false;}
+  if(again){again=false;return sync();}
+  if(error){
+   message((pending()?'本机有待同步修改 · ':'同步未完成 · ')+error.message,true);
+   if(error.retryable&&(pending()||dialog.open))retryTimer=setTimeout(sync,30000);
+  }else{
+   message('已同步 · '+list().length+' 套自定模板'+(notice?' · '+notice:''));
+   notice='';
+  }
+ }
+ button.onclick=()=>cloud.ready()?sync():cloud.open();
+ window.addEventListener('duty-cloud-config',sync);
+ window.addEventListener('online',()=>{if(dialog.open||pending())sync();});
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&(dialog.open||pending()))sync();});
+ // Resume interrupted writes after a reload. Otherwise wait for the template panel.
+ if(cloud.ready()&&pending())queueMicrotask(sync);
+ return {sync,dirty,changed(){
+  persist();
+  sync();
+ },remove(item){
+  (state.dutyTemplateDeletes||={})[item.id]=item.revision||null;
+  state.dutyTemplates=list().filter(t=>t.id!==item.id);
+  persist();
+  sync();
+ }};
+}
+
 // WYSIWYG whole-day duty templates: save current board layout & wording in one click,
 // integrate deep-clean & zone2 toggles, and pre-store a ready-to-use "大扫除 + 2号值日区" preset.
 (function(){
@@ -2561,9 +2772,13 @@ function dutyPersonRework(job,name,rework=state.reworkNames){
   <div class="window-head">
    <div>
     <h3>📋 值日模板</h3>
-    <p class="dt-sub">主页上的大区名称、岗位文字都可直接点一下修改，大区标题点 ＋ / − 增删岗位；调好后一键存为模板</p>
+    <p class="dt-sub">保存岗位、人数和宿舍分工。同步不含排班名单，点「套用」才会更改当天安排。</p>
    </div>
    <button type="button" class="window-close" aria-label="关闭值日模板">×</button>
+  </div>
+  <div class="dt-sync">
+   <span id="dtSyncStatus" role="status" aria-live="polite"></span>
+   <button type="button" id="dtSync" class="dt-link-btn">立即同步</button>
   </div>
   <section class="dt-save-card" aria-label="一键保存当前值日">
    <div class="dt-card-head">
@@ -2601,6 +2816,8 @@ function dutyPersonRework(job,name,rework=state.reworkNames){
  let editorOpen=false;
  let editorArea='classroom';
  const expandedCards=new Set();
+ const syncer=createDutyTemplateSync({list:ensureCustomTemplates,refresh:renderCards,
+  status:find('#dtSyncStatus'),button:find('#dtSync'),dialog});
 
  function setFeedback(msg,isErr=false){
   feedback.textContent=msg||'';
@@ -2810,6 +3027,7 @@ function dutyPersonRework(job,name,rework=state.reworkNames){
    if(rowsWrap&&!commitInlineAreaEdit(editorArea,rowsWrap))return;
   }
   const title=nameInput.value.trim()||suggestTemplateName();
+  if(title.length>40)return setFeedback("模板名称不能超过40个字",true);
   const presets=builtInPresets();
   if(presets.some(p=>p.name===title)){
    return setFeedback('「'+title+'」是内置预设名，请换一个你自己的名字',true);
@@ -2818,16 +3036,17 @@ function dutyPersonRework(job,name,rework=state.reworkNames){
   const existingIdx=custom.findIndex(t=>t.name===title);
   if(existingIdx>=0&&!confirm('已有同名模板「'+title+'」，要用当前值日画面覆盖它吗？'))return;
   const snap=captureCurrentSnapshot(title);
-  record();
   if(existingIdx>=0){
    snap.id=custom[existingIdx].id;
+   snap.revision=custom[existingIdx].revision;
+   snap.pending=true;
    custom[existingIdx]=snap;
   }else{
    custom.unshift(snap);
   }
   nameInput.value='';
-  render();
-  renderCards();
+  syncer.changed();
+  if(!dialog.open)renderCards();
   syncLiveSummary();
   setFeedback('✅ 已一键保存模板「'+title+'」（下次点一下即可套用）');
   tell('已保存值日模板：'+title);
@@ -3011,7 +3230,7 @@ function dutyPersonRework(job,name,rework=state.reworkNames){
    const titleWrap=document.createElement('div');titleWrap.className='dt-card-title-wrap';
    const h=document.createElement('strong');h.className='dt-card-name';h.textContent=tpl.name;
    const badge=document.createElement('span');badge.className='dt-badge '+(tpl.preset?'preset':'custom');
-   badge.textContent=tpl.preset?'内置预设':'我保存的';
+   badge.textContent=tpl.preset?'内置预设':!window.DutyCloud.ready()?'本机':syncer.dirty(tpl)?'待同步':'已同步';
    titleWrap.append(h,badge);
 
    const tags=document.createElement('div');tags.className='dt-tags';
@@ -3055,11 +3274,11 @@ function dutyPersonRework(job,name,rework=state.reworkNames){
     overwriteBtn.onclick=()=>{
      if(!confirm('用当前值日画面覆盖模板「'+tpl.name+'」？'))return;
      const snap=captureCurrentSnapshot(tpl.name);snap.id=tpl.id;
-     record();
+     snap.revision=tpl.revision;snap.pending=true;
      const custom=ensureCustomTemplates();
      const idx=custom.findIndex(x=>x.id===tpl.id);
      if(idx>=0)custom[idx]=snap;
-     render();renderCards();setFeedback('✅ 已用当前画面更新模板「'+tpl.name+'」');
+     syncer.changed();setFeedback('✅ 已用当前画面更新模板「'+tpl.name+'」');
     };
     const renameBtn=document.createElement('button');renameBtn.type='button';renameBtn.className='dt-text-btn';
     renameBtn.textContent='改名';
@@ -3067,20 +3286,20 @@ function dutyPersonRework(job,name,rework=state.reworkNames){
      const next=prompt('输入新的模板名称：',tpl.name);
      if(next===null)return;
      const trimmed=next.trim();
+     if(trimmed.length>40)return setFeedback('模板名称不能超过40个字',true);
      if(!trimmed)return setFeedback('模板名称不能为空',true);
      if(allTemplates().some(x=>x.id!==tpl.id&&x.name===trimmed))return setFeedback('已有同名模板：'+trimmed,true);
-     record();
-     const custom=ensureCustomTemplates().find(x=>x.id===tpl.id);
-     if(custom){custom.name=trimmed;custom.updatedAt=new Date().toISOString();}
-     render();renderCards();setFeedback('✅ 已改名为「'+trimmed+'」');
+     const custom=ensureCustomTemplates();
+     const index=custom.findIndex(x=>x.id===tpl.id);
+     if(index<0)return;
+     custom[index]={...tpl,name:trimmed,updatedAt:new Date().toISOString(),pending:true};
+     syncer.changed();setFeedback('✅ 已改名为「'+trimmed+'」');
     };
     const delBtn=document.createElement('button');delBtn.type='button';delBtn.className='dt-text-btn danger';
     delBtn.textContent='删除';
     delBtn.onclick=()=>{
-     if(!confirm('删除模板「'+tpl.name+'」？不会影响已经排好的值日表。'))return;
-     record();
-     state.dutyTemplates=ensureCustomTemplates().filter(x=>x.id!==tpl.id);
-     render();renderCards();setFeedback('已删除模板「'+tpl.name+'」');
+     if(!confirm('删除模板「'+tpl.name+'」？同步后其他设备也会删除，已排好的值日表不变。'))return;
+     syncer.remove(tpl);setFeedback('已删除模板「'+tpl.name+'」');
     };
     leftActs.append(overwriteBtn,renameBtn,delBtn);
    }
@@ -3103,6 +3322,7 @@ function dutyPersonRework(job,name,rework=state.reworkNames){
   renderCards();
   nameInput.placeholder='例如：'+suggestTemplateName();
   dialog.showModal();
+  syncer.sync();
  }
 
  opener.onclick=openDialog;
@@ -3134,6 +3354,10 @@ function dutyPersonRework(job,name,rework=state.reworkNames){
   .duty-tpl-dialog{width:min(620px,95vw);box-sizing:border-box}
   .duty-tpl-dialog .window-head{align-items:flex-start}
   .duty-tpl-dialog .dt-sub{margin:3px 0 0;font-size:12px;color:#5d7569;line-height:1.45}
+  .dt-sync{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:9px 0 12px;font-size:13px;line-height:1.5;color:#216b50}
+  .dt-sync button{flex:none;min-height:34px}
+  .dt-sync span{overflow-wrap:anywhere}
+  .dt-sync .is-error{color:#a53a26}
   .dt-save-card{background:linear-gradient(180deg,#f2faf5 0%,#f9fcfa 100%);border:1.5px solid #b9dac7;border-radius:14px;padding:14px;margin-bottom:16px}
   .dt-card-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px}
   .dt-card-head strong{font-size:14px;color:#174736}
@@ -3180,7 +3404,7 @@ function dutyPersonRework(job,name,rework=state.reworkNames){
   .dt-card.is-preset{background:#fcfefd}
   .dt-card-top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px}
   .dt-card-title-wrap{display:flex;align-items:center;gap:7px;min-width:0}
-  .dt-card-name{font-size:15px;color:#16382c}
+  .dt-card-name{overflow-wrap:anywhere;font-size:15px;color:#16382c}
   .dt-badge{font-size:11px;padding:2px 7px;border-radius:999px;font-weight:600;white-space:nowrap}
   .dt-badge.preset{background:#eef4f1;color:#4f6b5e}
   .dt-badge.custom{background:#e7f6ee;color:#17694a}
