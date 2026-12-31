@@ -1249,7 +1249,7 @@ $('savePause').onclick=()=>{
  state.pauseOverrides=state.pauseOverrides||{};for(const n of NAMES)state.pauseOverrides[n]=paused.includes(n);state.paused=paused;
  for(const j of Object.keys(state.jobs))state.jobs[j]=state.jobs[j].filter(n=>!added.includes(n));
  if(added.length)state.published=false;
- selected.clear();$('pauseDialog').close();render();tell('暂停设置已保存；康复后在此取消勾选。设置保存在本机，换设备请恢复完整备份');
+ selected.clear();$('pauseDialog').close();render();tell('暂停设置已保存；康复后在此取消勾选。连接教师端后自动同步');
 };
 
 </script>
@@ -1801,7 +1801,8 @@ if(typeof module!=='undefined'&&module.exports)module.exports=cleanDutyTemplate;
    const isCleanSynced=state.published===true&&state.cloudBase?.date===date&&state.cloudBase.scope===cloudScope;
    if(silent){
     // Safe auto-replace only when local day is empty OR clean (previously synced/published with no unsaved local edits).
-    if(hasLocalJobs&&!isCleanSynced){
+    const matchingDraft=options.draftBase&&entry.revision===options.draftBase&&!window.DutyWorkspace?.sync.pending('day-'+date);
+    if(hasLocalJobs&&!isCleanSynced&&!matchingDraft){
      status.textContent=date+' 云端已有更新版本，点击「获取安排」查看或覆盖本机草稿。';
      return;
     }
@@ -1823,7 +1824,7 @@ if(typeof module!=='undefined'&&module.exports)module.exports=cleanDutyTemplate;
    state.done=[];state.inspections={};state.acceptanceReceipts={};state.tempJobs=[];state.tempDone={};state.tempReceipts={};state.tempPending=[];state.carriedDefs=[];state.dormReplacements=[];state.point=[];state.randomRegions=[];
    state.cloudBase={date,revision:entry.revision,scope:cloudScope};state.published=true;state.publishedRoster=structuredClone(state.jobs);
    state.info=(silent?'已自动同步云端最新安排':'已获取云端安排；仅更新本机计划，未计完成次数。')+(state.students.every(s=>s.cloudOnly)?'如需其他替补学生或照片，请导入完整学生JS。':'');
-   selected.clear();inspectionDraft={};window.DutyCounts?.hydrate();render();window.DutyLayout?.loaded(date);
+   window.DutyWorkspace?.received();selected.clear();inspectionDraft={};window.DutyCounts?.hydrate();render();window.DutyLayout?.loaded(date);
    if(!silent&&mobile)setMobileView('jobs');
    status.textContent=silent?'':(date+' 已获取 · 临时调整后点击「发布」覆盖云端。');
    tell(silent?('已自动同步 '+date+' 云端最新安排'):'已获取已发布安排，未计完成次数；服务器未改变');
@@ -1846,6 +1847,7 @@ if(typeof module!=='undefined'&&module.exports)module.exports=cleanDutyTemplate;
  $('date').addEventListener('change',()=>setTimeout(()=>triggerAuto(true),50));
  setTimeout(()=>triggerAuto(true),400);
  window.DutyPlanCloud={
+  refresh:draftBase=>fetchPlan({silent:true,force:true,draftBase}),
   capture:()=>state.cloudBase?.date===state.date&&state.cloudBase.scope===cloud.getConfig().scope?{...state.cloudBase}:null,
   verify:(base,entry)=>{if(base&&base.revision!==entry.revision)throw Error('云端安排已被其他设备更新。请先手动获取最新安排，再调整发布');},
   published:receipt=>{state.cloudBase={date:receipt.date,revision:receipt.revision,scope:cloud.getConfig().scope};},
@@ -2430,8 +2432,7 @@ function createDutyTemplateSync(options){
    state.dutyTemplates=cached.templates||[];
    state.dutyTemplateDeletes=cached.deletes||{};
   }
-  state.dutyTemplateSpace=space;
-  persist();
+  if(list().length||state.dutyTemplateSpace){state.dutyTemplateSpace=space;persist();}
  }
  function fromServer(t){
   if(!/^[a-f0-9]{32}$/.test(t?.revision||''))throw Error('云端版本无效');
@@ -2474,7 +2475,9 @@ function createDutyTemplateSync(options){
    }else byId.delete(item.id);
    next.push(item);
   }
+  if(!next.length&&!byId.size&&!list().length&&!state.dutyTemplateSpace)return;
   state.dutyTemplates=[...next,...byId.values()];
+  if(!state.dutyTemplateSpace)selectLibrary();
   persist();
  }
  async function exchange(){
@@ -2537,10 +2540,11 @@ function createDutyTemplateSync(options){
  }
  button.onclick=()=>cloud.ready()?sync():cloud.open();
  window.addEventListener('duty-cloud-config',sync);
- window.addEventListener('online',()=>{if(dialog.open||pending())sync();});
- document.addEventListener('visibilitychange',()=>{if(!document.hidden&&(dialog.open||pending()))sync();});
+ window.addEventListener('online',()=>{if(cloud.ready())sync();});
+ window.addEventListener('focus',()=>{if(!document.hidden&&cloud.ready()&&!running)sync();});
+ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&cloud.ready())sync();});
  // Resume interrupted writes after a reload. Otherwise wait for the template panel.
- if(cloud.ready()&&pending())queueMicrotask(sync);
+ if(cloud.ready())setTimeout(sync,pending()?0:2200);
  return {sync,dirty,changed(){
   persist();
   sync();
@@ -7718,6 +7722,326 @@ function createDutyTemplateSync(options){
   if(!busy()&&!reviewed(c.dataset.name)){record();detachPerson(c.dataset.seat,c.dataset.name);finish('已撤下该岗位，其他安排保留');}
  },true);
  render();
+})();
+
+</script>
+<script>
+// Both editors share a small durable outbox. Each change carries the version the user
+// actually saw. A fresh list or a late response must never authorize a stale write.
+function createEditorSync(opts){
+ const {app,host,send,scope,keys,apply,label}=opts;
+ let dbPromise,timer,running,rerun=false,busy=false,error='',space='',generation=0;
+ let queue=new Map(),seen=new Map(),copies=[],ready,serial=Promise.resolve();
+ const uid=()=>crypto.randomUUID();
+ const btn=document.createElement('button');
+ btn.type='button';btn.id='editorSync';btn.title='草稿同步与冲突副本';
+ btn.style.cssText='display:inline-flex;align-items:center;justify-content:center;min-height:22px;height:auto;max-width:100%;padding:2px 6px;font:600 11px/1.35 system-ui;white-space:nowrap;border-radius:7px;border:1px solid #b8d7c9;background:#f1faf5;color:#196647;cursor:pointer';
+ host.append(btn);
+ const dialog=document.createElement('dialog');
+ dialog.style.cssText='width:min(410px,92vw);max-height:80dvh;overflow:auto;box-sizing:border-box;border:1px solid #c8ded0;border-radius:14px;padding:18px;color:#173d30;background:white';
+ document.body.append(dialog);
+ function paint(){
+  btn.textContent=!scope()?'仅本机':copies.length?'有副本 '+copies.length:error?'同步重试':queue.size&&!navigator.onLine?'离线待传':busy?'同步中…':queue.size?'待同步':'已同步';
+  btn.style.color=error||copies.length?'#9b440e':'#196647';
+  btn.title=error||'草稿同步与冲突副本';
+ }
+ function panel(){
+  dialog.replaceChildren();
+  const add=(tag,txt,click)=>{const el=document.createElement(tag);el.textContent=txt;
+   if(click){el.type='button';el.onclick=click;el.style.cssText='margin:3px;padding:7px 10px;min-height:34px;font-size:13px';}
+   dialog.append(el);return el;};
+  add('strong','教师设备同步');
+  add('p',error||(!scope()?'请先连接教师端。':queue.size?'本机有修改等待上传。':'自动保存草稿，发布仍需手动确认。'));
+  add('button','立即同步',async()=>{try{await opts.manual?.();await flush();}catch(e){error=e.message;paint();}panel();});
+  add('button','关闭',()=>dialog.close());
+  for(const c of copies){
+   add('p',(label(c.key)||c.key)+' · '+new Date(c.time).toLocaleString()+' · '+c.reason);
+   add('button','导出副本',()=>{
+    const a=document.createElement('a');a.download='教师草稿副本-'+c.time+'.json';
+    a.href=URL.createObjectURL(new Blob([JSON.stringify(c.value)],{type:'application/json'}));a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000);
+   });
+   add('button','恢复到本机',async()=>{
+    if(!confirm('用该副本替换此项当前草稿？不会直接发布或计次。'))return;
+    try{await opts.restore(c.key,structuredClone(c.value));dialog.close();}catch(e){alert(e.message);}
+   });
+   add('button','移除副本',()=>{if(confirm('删除这份本机副本？')){copies=copies.filter(x=>x.id!==c.id);persist();panel();}});
+  }
+ }
+ btn.onclick=()=>{panel();dialog.showModal();};
+ function database(){
+  return dbPromise||=new Promise((resolve,reject)=>{
+   const req=indexedDB.open('teacher-outbox-v1',1);
+   req.onupgradeneeded=()=>req.result.createObjectStore('work');
+   req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);
+  });
+ }
+ async function storage(id,value){
+  const db=await database();
+  return new Promise((resolve,reject)=>{
+   const tx=db.transaction('work',value?'readwrite':'readonly'),store=tx.objectStore('work');
+   const req=value?store.put(value,id):store.get(id);
+   tx.oncomplete=()=>resolve(req.result);tx.onabort=()=>reject(tx.error);
+  });
+ }
+ function persist(){
+  paint();
+  const id=space,data=structuredClone({queue,seen,copies});
+  serial=serial.then(()=>storage(id,data)).catch(()=>{error='本机暂存失败，请导出备份';paint();});
+  return serial;
+ }
+ function init(){
+  const id=scope()?app+'|'+scope():'';
+  if(id===space&&ready)return ready;
+  const version=++generation;space=id;queue=new Map();seen=new Map();copies=[];error='';paint();
+  return ready=(async()=>{
+   if(!id)return;
+   try{
+    await serial;
+    const data=await storage(id);
+    if(version!==generation)return;
+    if(data){queue=data.queue;seen=data.seen;copies=data.copies;}
+   }catch{error='浏览器暂存不可用';}
+   paint();
+  })();
+ }
+ function later(ms=3500,read=false){clearTimeout(timer);timer=setTimeout(()=>flush(read),ms);}
+ function put(key,value,delay=3500){
+  if(!scope())return;
+  const captured=structuredClone(value),p=init(),ver=generation;
+  return p.then(()=>{
+   if(ver!==generation)return;
+   queue.set(key,{value:captured,change:uid(),expected:seen.get(key)||null});
+   later(delay);return persist();
+  });
+ }
+ async function copy(key,value,reason='同时修改 · 本机副本'){
+  await init();if(!space)return;
+  copies.unshift({key,value:structuredClone(value),time:Date.now(),reason,id:uid()});return persist();
+ }
+ async function flush(read=true){
+  clearTimeout(timer);
+  if(running){rerun=true;return running;}
+  if(!scope()){await init();paint();return;}
+  running=(async()=>{
+   await init();const ver=generation,origin=scope();
+   const valid=()=>origin===scope()&&ver===generation;
+   busy=true;error='';paint();
+   try{
+    const targets=await keys();
+    if(!valid())return;
+    for(const key of new Set([...queue.keys(),...(read?targets:[])])){
+     if(!valid())return;
+     try{
+      const job=queue.get(key);
+      if(job){
+       try{
+        const r=await send('workspace-save',{key,...job});
+        if(!valid())return;
+        if(!r.revision)throw Error('未收到保存版本');
+        seen.set(key,r.revision);
+        if(queue.get(key)===job)queue.delete(key);
+        else if(queue.has(key))queue.get(key).expected=r.revision;
+        await persist();
+        continue;
+       }catch(e){
+        if(e.status!==409||!valid())throw e;
+        const local=queue.get(key);
+        if(local){queue.delete(key);seen.set(key,null);await copy(key,local.value);}
+       }
+      }
+      if(!targets.includes(key)||queue.has(key)||!valid())continue;
+      const r=await send('workspace-read',{key,known:opts.always?.(key)?null:seen.get(key)||null});
+      if(!valid()||queue.has(key)||r.unchanged)continue;
+      if(!Object.hasOwn(r,'revision'))throw Error('未读到同步版本');
+      const result=await apply(key,r.value,r.revision,()=>valid()&&!queue.has(key));
+      if(!valid()||result===false||queue.has(key)||seen.get(key)===r.revision)continue;
+      seen.set(key,r.revision);await persist();
+     }catch(e){if(valid()){error=e.message;if(!e.status)break;}}
+    }
+   }catch(e){error=e.message;}
+   finally{busy=false;paint();}
+  })();
+  try{await running;}finally{
+   running=null;
+   if(rerun){rerun=false;later(100,true);}
+   else if(error&&queue.size&&navigator.onLine)later(30000);
+  }
+ }
+ async function reconnect(){
+  await init();if(!scope())return;await opts.before?.();await flush();
+ }
+ function resume(){if(!document.hidden){clearTimeout(resume.timer);resume.timer=setTimeout(()=>reconnect().catch(e=>{error=e.message;paint();}),300);}}
+ window.addEventListener('online',resume);window.addEventListener('focus',resume);
+ document.addEventListener('visibilitychange',()=>document.hidden?queue.size&&flush(false):resume());
+ window.addEventListener('pagehide',()=>{if(queue.size)flush(false);});
+ init();
+ return {put,copy,flush,resume,init,reconnect,pending:k=>queue.has(k),known:k=>seen.has(k),version:k=>seen.get(k)||null,adopt:(k,r)=>{seen.set(k,r);return persist();},
+  guard:k=>({workspaceExpected:seen.get(k)||null,workspaceChange:queue.get(k)?.change}),
+  queued:k=>queue.get(k)?.value,fail:msg=>{error=msg;paint();},reset:key=>{seen.delete(key);return persist();}};
+}
+
+(function(){
+ 'use strict';
+ const cloud=window.DutyCloud;
+ const currentKey=()=> 'day-'+state.date;
+ const account=()=>cloud.ready()?cloud.getConfig().url:'';
+ const fields=['jobs','areaPlans','areaTitles','customAreas','reworkReasons','blockedJobs','jobCaps',
+  'deep','zone2','randomRegions','dormReplacements','importedJobs','reworkNames','jobKinds','carriedDefs',
+  'tempJobs','workspaceDefs','workspaceRoles','dormTaskOverrides','workspaceFixed','issuePlacements'];
+ const roster=()=>NAMES.length&&!state.students.some(s=>s.cloudOnly);
+ const labels={pauses:'暂停名单',skips:'宿舍请假未做',order:'宿舍轮转顺序'};
+ const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+ const sortNames=()=>[...NAMES].sort();
+ let muted=false,previous={},date=state.date,first=true,received=false;
+ const initialBase=()=>window.DutyPlanCloud?.capture()?.revision||null;
+ function snapshot(){
+  const day=Object.fromEntries(fields.map(k=>[k,state[k]??null]));
+  for(const k of ['customAreas','tempJobs','randomRegions','carriedDefs','dormReplacements','issuePlacements'])day[k]||=[];
+  for(const k of ['areaPlans','areaTitles','blockedJobs','jobCaps','jobKinds','reworkNames','reworkReasons'])day[k]||={};
+  day.deep=!!day.deep;day.zone2=!!day.zone2;
+  day.review=inspectionDraft;day.why=state.whyByDate?.[state.date]||[];
+  day.published=!!state.published;day.base=initialBase();
+  if(Object.keys(day.review).length)day.ledger=state.cloudCounts?.revision||null;
+  return day;
+ }
+ // Only positions in the sorted local roster travel with dorm order. No student JS,
+ // room member profiles, aliases, attendance imports or pictures are uploaded.
+ function mapTable(days,fn){
+  return Object.fromEntries(Object.entries(days).map(([d,rooms])=>[d,
+   Object.fromEntries(Object.entries(rooms).map(([r,names])=>[r,names.map(fn)]))]));
+ }
+ function prefs(){
+  const result={pauses:{paused:[...state.paused].sort()},skips:{pool:state.dormSkippedPool||[],settled:state.settledDormSkips||{}}};
+  if(roster()&&dormRooms().length){
+   const names=sortNames(),toPos=n=>names.indexOf(dormMemberName(n));
+   result.order={days:mapTable(state.fixedDorm?.days||{},toPos),
+    rooms:Object.fromEntries(dormRooms().map(r=>[r.room,r.members.map(toPos)]))};
+  }
+  return result;
+ }
+ async function signature(){
+  const raw=new TextEncoder().encode(JSON.stringify(sortNames()));
+  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',raw)),b=>b.toString(16).padStart(2,'0')).join('');
+ }
+ function baseline(){
+  previous=structuredClone({...prefs(),[currentKey()]:snapshot()});date=state.date;
+ }
+ function hasWork(v){return !v.published&&(Object.values(v.jobs).some(a=>a.length)||v.customAreas.length||
+  v.tempJobs.length||Object.keys(v.areaPlans).length||v.randomRegions.length||Object.keys(v.jobCaps).length);}
+ function push(key,data){
+  if(key!=='order')return sync.put(key,data);
+  const origin=account();
+  return signature().then(signature=>{if(origin===account())return sync.put(key,{...data,signature});});
+ }
+ function changed(){
+  if(muted)return;
+  if(date!==state.date||received||!account()){received=false;baseline();return;}
+  const key=currentKey(),day=snapshot();
+  if(roster())for(const [k,v] of Object.entries(prefs()))if(!same(previous[k],v))push(k,v);
+  if(!same(previous[key],day)&&NAMES.length)push(key,day);
+  baseline();
+ }
+ function repaint(){
+  muted=true;
+  try{selected.clear();render();baseline();}finally{muted=false;}
+ }
+ async function apply(k,v,rev,valid,restore=false){
+  if(!valid())return false;
+  const day=k.startsWith('day-');
+  if(day&&k!==currentKey())return false;
+  if(!v){
+   const local=day?snapshot():prefs()[k];
+   if(!local)return false;
+   if(day?hasWork(local)||Object.keys(local.review).length:
+    k==='order'||(k==='skips'?local.pool.length:local.paused.length))await push(k,local);
+   return;
+  }
+  if(!day&&!roster())return false;
+  if(!restore&&!day&&!sync.known(k)){
+   const local=prefs()[k];
+   if(k==='pauses'&&local.paused.length&&!same(local,v)||k==='skips'&&(local.pool.length||Object.keys(local.settled).length)&&!same(local,v))
+    await sync.copy(k,local,'同步前本机设置');
+   if(!valid())return false;
+  }
+  if(k==='order'){
+   const sig=await signature();if(!valid())return false;
+   if(v.signature!==sig)throw Error('两端名单不同，已保留本机顺排表');
+   const names=sortNames(),decode=i=>{if(!Number.isInteger(i)||!names[i])throw Error('宿舍顺序无效');return names[i];};
+   const rooms=dormRooms().map(room=>{
+    const members=v.rooms[room.room]?.map(decode);
+    if(!members||!same([...members].sort(),room.members.map(dormMemberName).sort()))throw Error('请先核对两端宿舍成员');
+    return [room,members];
+   });
+   if(rooms.length!==Object.keys(v.rooms).length)throw Error('两端宿舍数量不同');
+   const days=mapTable(v.days,decode);
+   if(same(prefs().order,{days:v.days,rooms:v.rooms}))return;
+   if(!restore&&!sync.known(k)){
+    await sync.copy(k,{...prefs().order,signature:sig},'同步前宿舍顺序');if(!valid())return false;
+   }
+   for(const [room,members] of rooms)room.members=members;
+   state.fixedDorm={days};state.rotation=null;
+  }else if(k==='pauses'){
+   if(v.paused.some(n=>!NAMES.includes(n)))throw Error('暂停名单与本机学生库不符');
+   if(same(prefs().pauses,v))return;
+   const added=v.paused.filter(n=>!state.paused.includes(n));
+   if(added.some(reviewed)||(added.length&&Object.keys(inspectionDraft).length))throw Error('验收完成后再核对暂停名单');
+   state.paused=v.paused;state.pauseOverrides=Object.fromEntries(NAMES.map(n=>[n,v.paused.includes(n)]));
+   for(const id of Object.keys(state.jobs)){
+    const next=state.jobs[id].filter(n=>!added.includes(n));
+    if(next.length!==state.jobs[id].length){state.jobs[id]=next;state.published=false;}
+   }
+  }else if(k==='skips'){
+   if(v.pool.some(x=>!NAMES.includes(x.name)))throw Error('宿舍请假名单与本机不符');
+   if(same(prefs().skips,v))return;
+   state.dormSkippedPool=v.pool;state.settledDormSkips=v.settled;
+  }else if(day){
+   if(!restore&&v.base!==initialBase()){
+    if(!v.base&&initialBase())return false;
+    if(v.base&&sync.known(k)&&!Object.keys(inspectionDraft).length){
+     await window.DutyPlanCloud?.refresh(v.base);
+    }
+    if(!valid()||k!==currentKey()||v.base!==initialBase())return false;
+   }
+   if(!restore&&v.published&&!Object.keys(v.review).length&&!Object.keys(inspectionDraft).length)return;
+   if(Object.values(v.jobs).flat().some(n=>!NAMES.includes(n)))throw Error('两端名单不同，请先在本机导入学生库');
+   if(Object.keys(v.review).length&&v.ledger!==(state.cloudCounts?.revision||null))throw Error('验收版本不同，请核对最新次数');
+   if(same(snapshot(),v))return;
+   if(!restore&&!sync.known(k)&&hasWork(snapshot()))await sync.copy(k,snapshot(),'同步前排班');
+   if(!valid()||k!==currentKey())return false;
+   if(restore)record();
+   for(const field of fields)state[field]=structuredClone(v[field]);
+   state.published=!restore&&v.published;state.rotation=null;
+   (state.whyByDate||={})[state.date]=v.why||[];
+   inspectionDraft=structuredClone(v.review||{});inspectionDraftDate=state.date;
+   refreshJobs();window.DutyCounts?.hydrate();syncInspectionDraft();
+  }
+  repaint();
+ }
+ const host=MOBILE?$('assignedCount').parentElement:document.querySelector('#frame>header h1');
+ const sync=createEditorSync({app:MOBILE?'duty-mobile':'duty-desktop',scope:account,host,
+  send:(action,params)=>cloud.request({action,...params}),
+  keys:()=>[...(roster()?['pauses','skips',...(dormRooms().length?['order']:[])]:[]),...(NAMES.length?[currentKey()]:[])],
+  before:async()=>{
+   await window.DutyPlanCloud?.whenIdle();await window.DutyCounts?.whenIdle();
+   if(first){first=false;const v=sync.queued(currentKey());if(v)await apply(currentKey(),v,null,()=>true);}
+  },
+  always:k=>k===currentKey(),
+  apply,label:k=>labels[k]||'排班与验收 '+k.slice(4),
+  manual:async()=>{await window.DutyPlanCloud?.refresh?.();await window.DutyCounts?.whenIdle();},
+  restore:async(k,v)=>{
+   if(k.startsWith('day-')&&k!==currentKey())throw Error('请先切换到 '+k.slice(4));
+   if(!NAMES.length||await apply(k,v,null,()=>true,true)===false)throw Error('请核对当前名单');
+   await push(k,k===currentKey()?snapshot():prefs()[k]);
+  }
+ });
+ const oldSave=save;
+ save=function(){oldSave();changed();};
+ const oldLoad=loadDay;
+ loadDay=function(...args){const result=oldLoad(...args);received=true;sync.resume();return result;};
+ window.DutyWorkspace={sync,received(){received=true;},changed};
+ baseline();
+ window.addEventListener('duty-cloud-config',()=>{baseline();sync.resume();});
+ setTimeout(sync.resume,1100);
 })();
 
 </script></html>
